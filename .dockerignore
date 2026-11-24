@@ -1,7 +1,12 @@
-# Image build needs only the npm manifests and docker/ - the repository itself is
-# bind-mounted at runtime (see docker-compose*.yml). Allowlist keeps the build context
-# small (db_data/, node_modules/, worktrees, test output would otherwise be sent).
-*
-!package.json
-!package-lock.json
-!docker/
+# Local database storage is mounted by Compose, never copied into images.
+/db_data/
+
+# Dependencies are installed inside the image.
+/node_modules/
+
+# Local metadata and generated output.
+/.git/
+/logs/
+/www/logs/
+/playwright-report/
+/test-results/
