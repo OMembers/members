@@ -161,13 +161,18 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
         }
     });
 
+    // row with transport from cars (race transport type 4)
+    const isCarTransport = row.dataset.carTransport !== undefined && Object.hasOwn ( modifiedElements, 'transport' );
+
     if ( perform === 'payrule' ) {
-        // transport from cars: use the calculated amount; driver credit (>= 0) is not subject to payrules
+        // transport from cars: rules start from the car amount and the result overwrites the cell,
+        // driver credit (>= 0) is not subject to payrules
         let keepTransport = false;
-        if ( row.dataset.carTransport !== undefined && Object.hasOwn ( modifiedElements, 'transport' ) ) {
+        if ( isCarTransport ) {
             const carTransport = Number(row.dataset.carTransport);
             modifiedElements['transport'].value = carTransport;
             keepTransport = carTransport >= 0;
+            seedTransportStateFromNote(row);
         }
         // default start fee if empty
         if ( Object.hasOwn ( modifiedElements, 'entryFee' ) ) {
@@ -237,6 +242,9 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
                     element.value = element.rulevalue;
                     delete element.rulevalue;
                     if ( protocol )  dumpString += ` → setting ${colName} to ${element.value}`;
+                } else if ( isCarTransport && colName === 'transport' ) {
+                    // no subsidy rule for this passenger → pays the full car amount
+                    if ( protocol )  dumpString += ` → keeping car amount ${element.value} for ${colName}`;
                 } else {
                     element.value = null; // not set by any rule → null
                     if ( protocol )  dumpString += ` → removing value for ${colName}`;
@@ -256,7 +264,13 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
         else addVal = '/' + newVal;
 
 
-        switch (perform) {
+        // car transport in the wizard replaces the (possibly prefilled) car amount
+        const mode = ( perform === 'payrule' && isCarTransport && colName === 'transport' ) ? 'overwrite' : perform;
+        if ( mode !== perform && cell.textContent !== '✔' + addVal ) {
+            setSelectedState(row.querySelector('td .state'), 'wizard');
+        }
+
+        switch (mode) {
             case 'overwrite': // přepiš
                 if ( newVal !== '' ) { // null or set							
                     if (cell.tagName === "INPUT" || cell.tagName === "TEXTAREA") {
@@ -387,9 +401,23 @@ function fillTableFromInput(perform, event) {
 		});
 };
 
+// Transport already contained in the saved payment (amount input shows the saved amount):
+// sum of the "<n> doprava" parts of the note, the same parts fillFinanceRow() removes on overwrite.
+function seedTransportStateFromNote(row) {
+	const state = financialState.get(row);
+	if (state && Object.hasOwn(state, 'transport')) return; // already tracked on this page
+	const note = row.querySelector('[data-col="note"]');
+	let saved = 0;
+	if (note) {
+		for (const match of note.value.matchAll(/([+-]?\d+)\s*doprava/g)) saved += Number(match[1]);
+	}
+	swapStateValue(row, 'transport', saved);
+}
+
 // prefill transport from cars (race transport type 4), rows carry data-car-transport
 function fillCarTransport() {
 	document.querySelectorAll('tr[data-car-transport]').forEach(row => {
+		seedTransportStateFromNote(row);
 		fillFinanceRow(row, 'overwrite', { transport: Number(row.dataset.carTransport) }, false);
 	});
 }

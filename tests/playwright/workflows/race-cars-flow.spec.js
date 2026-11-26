@@ -289,6 +289,8 @@ test.describe.serial('Race cars flow', () => {
 });
 
 // Task 6: race finance prefill of the transport column from cars.
+// The global km rate is also changed by fin-settings.spec.js; that spec runs as a dependency project
+// (see playwright.config.js), so it never overlaps with this file.
 const finState = {};
 
 async function payruleIds(page) {
@@ -303,12 +305,23 @@ async function readKmRate(page) {
   return page.locator('#fin_km_rate').inputValue();
 }
 
+async function readRaceEntries(page, raceId) {
+  await page.goto('./');
+  return page.evaluate(async (id) => {
+    const res = await fetch(`./api_race_entry.php?id_race=${id}`, { credentials: 'same-origin' });
+    return res.json();
+  }, raceId);
+}
+
 test.describe.serial('Race cars finance prefill', () => {
   const financeUrl = () => `./race_finance_view.php?race_id=${finState.race.id}`;
   const carButton = (page) => page.locator('button[title="Předvyplnit dopravu z aut"]');
+  const fmt = (value) => (value >= 0 ? `+${value}` : String(value));
 
-  async function clickCarPrefill(page) {
-    await page.goto(financeUrl());
+  async function clickCarPrefill(page, { reload = true } = {}) {
+    if (reload) {
+      await page.goto(financeUrl());
+    }
     await Promise.all([
       page.waitForURL(/carfill=1/),
       carButton(page).click(),
@@ -316,16 +329,23 @@ test.describe.serial('Race cars finance prefill', () => {
     await page.waitForLoadState();
   }
 
-  async function expectCarAmounts(page) {
-    const member = financeRow(page, finState.memberName);
-    const manager = financeRow(page, finState.managerName);
-    const small = financeRow(page, finState.smallName);
-    await expect(member.transport).toHaveText('✔+300');
-    await expect(manager.transport).toHaveText('✔-200');
-    await expect(small.transport).toHaveText('✔-100');
-    await expect(member.amount).toHaveValue('300');
-    await expect(manager.amount).toHaveValue('-200');
-    await expect(small.amount).toHaveValue('-100');
+  // N = 4 people (driver member, manager + his external, smallManager), 1 car, km 100.
+  function expectedAmounts(rate) {
+    const share = (100 * rate) / 4;
+    return {
+      member: Math.round(100 * rate - share),
+      manager: Math.round(-2 * share),
+      small: Math.round(-share),
+    };
+  }
+
+  async function expectCarAmounts(page, rate) {
+    const exp = expectedAmounts(rate);
+    for (const [key, name] of [['member', finState.memberName], ['manager', finState.managerName], ['small', finState.smallName]]) {
+      const row = financeRow(page, name);
+      await expect(row.transport).toHaveText(`✔${fmt(exp[key])}`);
+      await expect(row.amount).toHaveValue(String(exp[key]));
+    }
   }
 
   test.beforeAll(async ({ browser }) => {
@@ -446,8 +466,22 @@ test.describe.serial('Race cars finance prefill', () => {
     // before prefill smallManager is not among registered rows
     await expect(financeRow(page, finState.smallName).transport).toHaveCount(0);
 
+    // GET must not trigger the prefill (no zavxus rows created)
+    await page.goto(`./race_finance_view.php?payment=cars&race_id=${finState.race.id}`);
+    expect(page.url()).not.toContain('carfill=1');
+    await expect(financeRow(page, finState.smallName).transport).toHaveCount(0);
+
     await clickCarPrefill(page);
-    await expectCarAmounts(page);
+    const filledUrl = page.url();
+
+    // rate snapshot stored on the race at first prefill
+    await page.goto(`./race_cars.php?id_zav=${finState.race.id}`);
+    const rateText = await page.locator('p', { hasText: 'Sazba:' }).first().textContent();
+    finState.snapshotRate = Number(rateText.match(/Sazba:\s*(\d+)/)[1]);
+    expect(finState.snapshotRate).toBe(Number(finState.originalRate));
+
+    await page.goto(filledUrl);
+    await expectCarAmounts(page, finState.snapshotRate);
     await expect(financeRow(page, finState.smallName).row.locator('td').last()).toContainText('F');
 
     // nothing written to finance until "Změnit platby"
@@ -462,10 +496,15 @@ test.describe.serial('Race cars finance prefill', () => {
   test('prefill is idempotent', async ({ page }) => {
     await loginAs(page, 'accountant');
     await clickCarPrefill(page);
-    await expectCarAmounts(page);
-    for (const name of [finState.memberName, finState.managerName, finState.smallName]) {
-      await expect(page.locator('tr', { has: page.locator('a.adr_name', { hasText: name }) })).toHaveCount(1);
+    await expectCarAmounts(page, finState.snapshotRate);
+
+    const entries = await readRaceEntries(page, finState.race.id);
+    for (const user of [finState.memberUser, finState.managerUser, finState.smallUser]) {
+      const rows = entries.filter((entry) => Number(entry.id_user) === user.user_id && entry.id !== null);
+      expect(rows).toHaveLength(1);
     }
+    const small = entries.find((entry) => Number(entry.id_user) === finState.smallUser.user_id);
+    expect(Number(small.add_by_fin)).toBe(1);
   });
 
   test('payrule does not cut driver credit', async ({ page }) => {
@@ -484,24 +523,75 @@ test.describe.serial('Race cars finance prefill', () => {
     await setMemberFinanceType(page, finState.managerUser.user_id, 5);
     finState.managerFinTypeChanged = true;
 
-    await page.goto(financeUrl());
+    // 🚗 then 🪄 on the same page
+    const exp = expectedAmounts(finState.snapshotRate);
+    await clickCarPrefill(page);
+    await expect(financeRow(page, finState.managerName).transport).toHaveText(`✔${fmt(exp.manager)}`);
     await runRaceFinanceWizard(page);
-    await expect(financeRow(page, finState.memberName).transport).toHaveText('✔+300');
-    await expect(financeRow(page, finState.managerName).transport).toHaveText('✔-100');
-    await expect(financeRow(page, finState.memberName).amount).toHaveValue('300');
-    await expect(financeRow(page, finState.managerName).amount).toHaveValue('-100');
+    const subsidised = Math.floor(exp.manager * 50 / 100);
+    const member = financeRow(page, finState.memberName);
+    const manager = financeRow(page, finState.managerName);
+    const small = financeRow(page, finState.smallName);
+    await expect(member.transport).toHaveText(`✔${fmt(exp.member)}`);
+    await expect(member.amount).toHaveValue(String(exp.member));
+    await expect(manager.transport).toHaveText(`✔${fmt(subsidised)}`);
+    await expect(manager.amount).toHaveValue(String(subsidised));
+    await expect(manager.note).toHaveValue(`${fmt(subsidised)} doprava`);
+    // no rule for smallManager's finance type → pays full car amount
+    await expect(small.transport).toHaveText(`✔${fmt(exp.small)}`);
+    await expect(small.amount).toHaveValue(String(exp.small));
   });
 
   test('rate change does not change snapshotted race', async ({ page }) => {
     await loginAs(page, 'accountant');
     await page.goto('./');
-    await postFormInSession(page, './fin_settings_exc.php', { fin_km_rate: '5' });
+    const otherRate = finState.snapshotRate === 5 ? '6' : '5';
+    await postFormInSession(page, './fin_settings_exc.php', { fin_km_rate: otherRate });
     try {
-      expect(await readKmRate(page)).toBe('5');
+      expect(await readKmRate(page)).toBe(otherRate);
       await clickCarPrefill(page);
-      await expectCarAmounts(page);
+      await expectCarAmounts(page, finState.snapshotRate);
     } finally {
       await postFormInSession(page, './fin_settings_exc.php', { fin_km_rate: finState.originalRate });
+    }
+  });
+
+  test('prefill after saved payments does not double the amount', async ({ page }) => {
+    const exp = expectedAmounts(finState.snapshotRate);
+    await loginAs(page, 'accountant');
+    await setMemberFinanceType(page, finState.managerUser.user_id, finState.managerOriginalFinType);
+    finState.managerFinTypeChanged = false;
+    await clickCarPrefill(page);
+    // save only manager + smallManager (member's balance is checked by financial-flow.spec.js)
+    await financeRow(page, finState.memberName).amount.fill('');
+    const saved = [finState.managerUser, finState.smallUser];
+    try {
+      await Promise.all([
+        page.waitForURL(/status=ok/),
+        page.locator('input[type="submit"][value="Změnit platby"]').click(),
+      ]);
+      await expect(financeRow(page, finState.managerName).amount).toHaveValue(String(exp.manager));
+      await expect(financeRow(page, finState.managerName).note).toHaveValue(`${fmt(exp.manager)} doprava`);
+
+      await clickCarPrefill(page, { reload: false });
+      for (const [key, name] of [['manager', finState.managerName], ['small', finState.smallName]]) {
+        const row = financeRow(page, name);
+        await expect(row.transport).toHaveText(`✔${fmt(exp[key])}`);
+        await expect(row.amount).toHaveValue(String(exp[key]));
+        await expect(row.note).toHaveValue(`${fmt(exp[key])} doprava`);
+      }
+    } finally {
+      for (const user of saved) {
+        await page.goto(`./user_finance_view.php?user_id=${user.user_id}`);
+        const link = page.locator('tr', { hasText: finState.race.name }).locator('a', { hasText: 'Storno' });
+        const href = await link.first().getAttribute('href').catch(() => null);
+        const trnId = href?.match(/trn_id=(\d+)/)?.[1];
+        if (trnId) {
+          await postFormInSession(page, `./user_finance_view.php?payment=storno&trn_id=${trnId}&user_id=${user.user_id}`, {
+            storno_note: 'pw cleanup',
+          });
+        }
+      }
     }
   });
 });

@@ -38,7 +38,8 @@ if (IsSet($payment))
 			require_once ('./common_race_cars.inc.php');
 			$res = query_db('SELECT * FROM '.TBL_RACE.' WHERE id='.$race_id.' LIMIT 1');
 			$race = $res ? mysqli_fetch_assoc($res) : null;
-			if ($g_enable_race_transport && $race && (int)$race['transport'] === 4)
+			$is_post = (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST');
+			if ($is_post && $g_enable_race_transport && $race && (int)$race['transport'] === 4)
 			{
 				$km = ($race['doprava_km'] !== null) ? (int)$race['doprava_km'] : 0;
 				if ($km > 0)
@@ -67,7 +68,7 @@ if (IsSet($payment))
 			}
 			$_SESSION['flash_message'] = ob_get_clean();
 			$_SESSION['flash_message_type'] = 'success';
-			header("Location: ?race_id=" . $race_id . "&carfill=1");
+			header("Location: ?race_id=" . $race_id . ($is_post ? "&carfill=1" : ""));
 			exit;
 		}
 		if ($payment == "pay")
