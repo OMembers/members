@@ -78,6 +78,14 @@ function race_cars_is_admin(array $race): bool
 		|| ($usr->user_id > 0 && (int)($race['vedouci'] ?? 0) == $usr->user_id);
 }
 
+// km may be set by the race leader, registrator, finance or admin (not by managers).
+function race_cars_can_set_km(array $race): bool
+{
+	global $usr;
+	return IsLoggedAdmin() || IsLoggedRegistrator() || IsLoggedFinance()
+		|| ($usr->user_id > 0 && (int)($race['vedouci'] ?? 0) == $usr->user_id);
+}
+
 function race_cars_can_edit_car(array $race, array $car): bool
 {
 	global $usr;

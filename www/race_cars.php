@@ -105,7 +105,7 @@ if (!$is_open)
 $km = ($race['doprava_km'] !== null) ? (int)$race['doprava_km'] : null;
 $rate = ($race['doprava_sazba'] !== null) ? (int)$race['doprava_sazba'] : (int)settings_get('fin_km_rate', '4');
 
-if ($is_admin)
+if (race_cars_can_set_km($race))
 {
 	echo '<form id="set-km" method="post" action="race_cars_exc.php">'.hidden_fields('set_km', $id_zav);
 	echo 'Vzdálenost (km): <input type="number" name="km" min="0" value="'.($km !== null ? $km : '').'" size="6"> ';

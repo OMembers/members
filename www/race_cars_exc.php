@@ -172,7 +172,7 @@ switch ($action)
 		race_cars_back($id_zav, 'err_input');
 
 	case 'set_km':
-		if (!$is_admin)
+		if (!race_cars_can_set_km($race))
 			race_cars_back($id_zav, 'err_perm');
 		$km = trim((string)($_POST['km'] ?? ''));
 		if ($km === '')

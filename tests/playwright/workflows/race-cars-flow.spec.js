@@ -12,6 +12,11 @@ const {
 // Per-event cars (transport type 4). Tasks 4 and 6 extend this serial flow via `state`.
 const state = {};
 
+async function readMemberChiefId(page, userId) {
+  await page.goto(`./mng_edit.php?id=${userId}`);
+  return page.locator('select[name="mng"]').inputValue();
+}
+
 test.describe.serial('Race cars flow', () => {
   test.beforeAll(async ({ browser }) => {
     const context = await browser.newContext();
@@ -32,7 +37,7 @@ test.describe.serial('Race cars flow', () => {
         date: formatCzDate(addUtcDays(new Date(), 14)),
         categories: 'H21;D21',
         transport: '4',
-        entryDate1: formatCzDate(addUtcDays(new Date(), -1)),
+        entryDate1: formatCzDate(addUtcDays(new Date(), -2)),
       });
     } finally {
       await context.close();
@@ -47,9 +52,30 @@ test.describe.serial('Race cars flow', () => {
     const mngPage = await mngContext.newPage();
     try {
       await loginAs(mngPage, 'manager');
-      await setMemberSmallManager(mngPage, state.memberUser.user_id, state.smallManagerUser.user_id);
+      state.memberOriginalChiefId = await readMemberChiefId(mngPage, state.memberUser.user_id);
+      if (state.memberOriginalChiefId !== String(state.smallManagerUser.user_id)) {
+        await setMemberSmallManager(mngPage, state.memberUser.user_id, state.smallManagerUser.user_id);
+        state.memberChiefChanged = true;
+      }
     } finally {
       await mngContext.close();
+    }
+  });
+
+  test.afterAll(async ({ browser }) => {
+    if (!state.memberChiefChanged) {
+      return;
+    }
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await loginAs(page, 'manager');
+      await page.goto('./');
+      await postFormInSession(page, `./mng_edit_exc.php?id=${state.memberUser.user_id}`, {
+        mng: state.memberOriginalChiefId,
+      });
+    } finally {
+      await context.close();
     }
   });
 
@@ -219,5 +245,38 @@ test.describe.serial('Race cars flow', () => {
     await expect(own).toHaveCount(0);
     await expect(other).toHaveCount(1);
     await expect(carRow(page, state.driver1).locator('td.car-occupancy')).toHaveText('2/4');
+  });
+
+  test('only leader/registrar/finance/admin can set km', async ({ page, browser }) => {
+    await loginAs(page, 'manager');
+    await page.goto(carsUrl(state.race.id));
+    await expect(page.locator('form#set-km')).toHaveCount(0);
+    await postFormInSession(page, './race_cars_exc.php', {
+      action: 'set_km',
+      id_zav: String(state.race.id),
+      km: '77',
+    });
+    await page.goto(carsUrl(state.race.id));
+    await expect(page.locator('#cars-km')).toHaveText('–');
+
+    const regContext = await browser.newContext();
+    const regPage = await regContext.newPage();
+    try {
+      await loginAs(regPage, 'registrar');
+      await regPage.goto(carsUrl(state.race.id));
+      await expect(regPage.locator('form#set-km input[name="km"]')).toHaveValue('');
+      await postFormInSession(regPage, './race_cars_exc.php', {
+        action: 'set_km',
+        id_zav: String(state.race.id),
+        km: '55',
+      });
+      await regPage.goto(carsUrl(state.race.id));
+      await expect(regPage.locator('form#set-km input[name="km"]')).toHaveValue('55');
+    } finally {
+      await regContext.close();
+    }
+
+    await page.goto(carsUrl(state.race.id));
+    await expect(page.locator('#cars-km')).toHaveText('55');
   });
 });
