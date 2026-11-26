@@ -137,6 +137,7 @@ function DrawMenuGroupHeader($name)
 		DrawMenuItem('Typy příspěvků',_FINANCE_GROUP_ID_,4);
 		DrawMenuItem('Pravidla plateb',_FINANCE_GROUP_ID_,5);
     DrawMenuItem('Historie transakcí',_FINANCE_GROUP_ID_,7);
+		DrawMenuItem('Nastavení',_FINANCE_GROUP_ID_,8);
 		if (!empty($g_bank_connector))
 		{
 			DrawMenuItemStatic('Import z banky', 'fin_bank_sync.php', '_blank');

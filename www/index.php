@@ -302,6 +302,9 @@ if($g_is_system_running || IsLoggedAdmin())
 					case 7:
 						require_once "fin_history.inc.php";
 						break;
+					case 8:
+						require_once "fin_settings.inc.php";
+						break;
 					default:
 						require_once "./news.inc.php";
 				}
