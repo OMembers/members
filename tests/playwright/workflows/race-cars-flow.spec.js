@@ -39,7 +39,6 @@ async function addCar(page, { driverName, seats, note = '' }) {
   await page.waitForLoadState();
 }
 
-
 test.describe.serial('Race cars flow', () => {
   test.beforeAll(async ({ browser }) => {
     const context = await browser.newContext();
@@ -681,11 +680,27 @@ test.describe.serial('Race delete cleanup', () => {
     await expect(page.locator('body')).toContainText(`PW del payment ${delState.run.runId}`);
   });
 
-  test('non-registrar cannot delete the race', async ({ page }) => {
+  test('non-registrar cannot delete the race', async ({ page, browser }) => {
     await loginAs(page, 'member');
     await page.goto(`./race_del_exc.php?id=${delState.race.id}`);
     await page.goto(`./race_cars.php?id_zav=${delState.race.id}`);
     await expect(carRow(page, delState.driver)).toHaveCount(1);
+
+    const regContext = await browser.newContext();
+    const regPage = await regContext.newPage();
+    const accContext = await browser.newContext();
+    const accPage = await accContext.newPage();
+    try {
+      await loginAs(regPage, 'registrar');
+      await regPage.goto(`./race_edit.php?id=${delState.race.id}`);
+      expect(await regPage.content()).toContain(delState.race.name);
+      await loginAs(accPage, 'accountant');
+      expect(await getFinalMemberBalance(accPage, financeUrl())).toBe(delState.balanceWithPayment);
+      await expect(accPage.locator('body')).toContainText(`PW del payment ${delState.run.runId}`);
+    } finally {
+      await regContext.close();
+      await accContext.close();
+    }
   });
 
   test('registrar deletes race: cars gone, payments stornoed', async ({ page, browser }) => {
@@ -695,6 +710,8 @@ test.describe.serial('Race delete cleanup', () => {
     await page.goto(`./race_cars.php?id_zav=${delState.race.id}`);
     await expect(carRow(page, delState.driver)).toHaveCount(0);
     await expect(page.locator('body')).not.toContainText('PW Del Host');
+    await page.goto(`./race_edit.php?id=${delState.race.id}`);
+    expect(await page.content()).not.toContain(delState.race.name);
 
     const accContext = await browser.newContext();
     const accPage = await accContext.newPage();
