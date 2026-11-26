@@ -38,7 +38,9 @@ if ($is_car_transport) {
 	require_once ('./common_race_cars.inc.php');
 	$car_km = ($zaznam_z['doprava_km'] !== null) ? (int)$zaznam_z['doprava_km'] : 0;
 	$car_rate = ($zaznam_z['doprava_sazba'] !== null) ? (int)$zaznam_z['doprava_sazba'] : (int)settings_get('fin_km_rate', '4');
-	$car_amounts = race_cars_calc(race_cars_load($race_id), $car_km, $car_rate);
+	// only after the first prefill (rate snapshotted); before that the live rate must not leak into saved amounts
+	if ($zaznam_z['doprava_sazba'] !== null)
+		$car_amounts = race_cars_calc(race_cars_load($race_id), $car_km, $car_rate);
 }
 
 //payement rules ordered for iteration default last, exact term first

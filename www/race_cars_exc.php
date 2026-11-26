@@ -177,7 +177,7 @@ switch ($action)
 		$km = trim((string)($_POST['km'] ?? ''));
 		if ($km === '')
 			$km_sql = 'NULL';
-		else if (is_numeric($km) && (int)$km >= 0)
+		else if (ctype_digit($km) && strlen($km) <= 5 && (int)$km <= 10000)
 			$km_sql = (string)(int)$km;
 		else
 			race_cars_back($id_zav, 'err_input');

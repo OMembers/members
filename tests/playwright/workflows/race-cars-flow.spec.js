@@ -286,6 +286,19 @@ test.describe.serial('Race cars flow', () => {
     await page.goto(carsUrl(state.race.id));
     await expect(page.locator('#cars-km')).toHaveText('55');
   });
+
+  test('set_km rejects non-integer and out-of-range values', async ({ page }) => {
+    await loginAs(page, 'registrar');
+    for (const km of ['12.5', '1e12', '-3', '10001', '0x10']) {
+      await postFormInSession(page, './race_cars_exc.php', {
+        action: 'set_km',
+        id_zav: String(state.race.id),
+        km,
+      });
+      await page.goto(carsUrl(state.race.id));
+      await expect(page.locator('form#set-km input[name="km"]')).toHaveValue('55');
+    }
+  });
 });
 
 // Task 6: race finance prefill of the transport column from cars.
@@ -471,6 +484,12 @@ test.describe.serial('Race cars finance prefill', () => {
     expect(page.url()).not.toContain('carfill=1');
     await expect(financeRow(page, finState.smallName).transport).toHaveCount(0);
 
+    // km set but rate not snapshotted yet: no car amounts may be offered to the wizard
+    for (const name of [finState.memberName, finState.managerName]) {
+      await expect(financeRow(page, name).row).toBeVisible();
+      await expect(financeRow(page, name).row).not.toHaveAttribute('data-car-transport', /.*/);
+    }
+
     await clickCarPrefill(page);
     const filledUrl = page.url();
 
@@ -482,6 +501,9 @@ test.describe.serial('Race cars finance prefill', () => {
 
     await page.goto(filledUrl);
     await expectCarAmounts(page, finState.snapshotRate);
+    for (const name of [finState.memberName, finState.managerName]) {
+      await expect(financeRow(page, name).row).toHaveAttribute('data-car-transport', /\d+/);
+    }
     await expect(financeRow(page, finState.smallName).row.locator('td').last()).toContainText('F');
 
     // nothing written to finance until "Změnit platby"
