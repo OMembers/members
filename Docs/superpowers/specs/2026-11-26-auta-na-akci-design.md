@@ -148,3 +148,15 @@ Přístup `IsLoggedFinance() || IsLoggedAdmin()`.
 - Jak se sazba snapshotuje (sloupec `zavod.doprava_sazba` nebo přímo při uložení km).
 - E2E testy (Playwright, `tests/`) – minimálně: zapnutí typu 4, vypsání auta, zápis člena + externisty,
   plné auto, předvyplnění financí se správnými částkami.
+
+## Smazání akce
+
+`race_del_exc.php` (registrátor/admin) při smazání akce provede v tomto pořadí:
+
+1. Všechny nestornované platby akce (`finance.id_zavod = akce AND storno IS NULL`) se stornují přes
+   `stornoPayment()` (editor = přihlášený uživatel, poznámka `smazání akce: <název>`, max. 255 znaků).
+   Platby se nemažou, jen přestanou započítávat do zůstatků. Claimy se nemění.
+2. Smažou se `race_car_people` aut akce a pak `race_cars` akce.
+3. Smažou se přihlášky (`zavxus`) a akce samotná.
+
+Potvrzovací dialog „Smazat“ v seznamu akcí na to upozorňuje.

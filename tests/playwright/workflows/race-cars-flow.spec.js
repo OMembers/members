@@ -1,12 +1,14 @@
 const { test, expect } = require('@playwright/test');
 const { TEST_USERS } = require('../constants/users');
 const { getCurrentUser } = require('../helpers/api');
+const { getFinalMemberBalance } = require('../helpers/finance');
 const { loginAs, postFormInSession } = require('../helpers/browser');
 const {
   createPaymentRule,
   createRace,
   setMemberFinanceType,
   setMemberSmallManager,
+  submitMemberFinanceEntry,
   submitMemberRaceRegistration,
 } = require('../helpers/app-actions');
 const { financeRow, runRaceFinanceWizard } = require('../helpers/race-finance');
@@ -23,6 +25,20 @@ async function readMemberChiefId(page, userId) {
   await page.goto(`./mng_edit.php?id=${userId}`);
   return page.locator('select[name="mng"]').inputValue();
 }
+
+const carsUrl = (raceId) => `./race_cars.php?id_zav=${raceId}`;
+const carRow = (page, driverName) => page.locator('tr.car', { hasText: driverName });
+
+async function addCar(page, { driverName, seats, note = '' }) {
+  const form = page.locator('form#add-car');
+  await form.locator('select[name="id_driver"]').selectOption('0');
+  await form.locator('input[name="driver_name"]').fill(driverName);
+  await form.locator('input[name="seats"]').fill(String(seats));
+  await form.locator('input[name="note"]').fill(note);
+  await form.locator('button[type="submit"]').click();
+  await page.waitForLoadState();
+}
+
 
 test.describe.serial('Race cars flow', () => {
   test.beforeAll(async ({ browser }) => {
@@ -98,19 +114,6 @@ test.describe.serial('Race cars flow', () => {
     await page.goto(`./race_edit.php?id=${state.race.id}`);
     await expect(page.locator('input[name="transport"][value="4"]')).toBeChecked();
   });
-
-  const carsUrl = (raceId) => `./race_cars.php?id_zav=${raceId}`;
-  const carRow = (page, driverName) => page.locator('tr.car', { hasText: driverName });
-
-  async function addCar(page, { driverName, seats, note = '' }) {
-    const form = page.locator('form#add-car');
-    await form.locator('select[name="id_driver"]').selectOption('0');
-    await form.locator('input[name="driver_name"]').fill(driverName);
-    await form.locator('input[name="seats"]').fill(String(seats));
-    await form.locator('input[name="note"]').fill(note);
-    await form.locator('button[type="submit"]').click();
-    await page.waitForLoadState();
-  }
 
   test('member adds car and enrols self, other member, external', async ({ page }) => {
     state.driver1 = `PW Řidič ${state.run.runId}`;
@@ -614,6 +617,94 @@ test.describe.serial('Race cars finance prefill', () => {
           });
         }
       }
+    }
+  });
+});
+
+// Deleting a race removes its cars and stornos its payments.
+const delState = {};
+
+test.describe.serial('Race delete cleanup', () => {
+  const financeUrl = () => `./user_finance_view.php?user_id=${delState.managerUser.user_id}`;
+
+  test.beforeAll(async ({ browser }) => {
+    const run = createWorkflowRun('race-delete');
+    delState.run = run;
+    delState.managerUser = await getCurrentUser(browser, TEST_USERS.manager);
+    delState.memberUser = await getCurrentUser(browser, TEST_USERS.member);
+
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await loginAs(page, 'registrar');
+      delState.race = await createRace(page, {
+        name: `PW del ${run.runId}`,
+        date: formatCzDate(addUtcDays(new Date(), 14)),
+        categories: 'H21;D21',
+        transport: '4',
+        entryDate1: formatCzDate(addUtcDays(new Date(), 3)),
+      });
+      const raceId = String(delState.race.id);
+      delState.driver = `PW Del Řidič ${run.runId}`;
+      await page.goto(`./race_cars.php?id_zav=${raceId}`);
+      await addCar(page, { driverName: delState.driver, seats: 4 });
+      const row = carRow(page, delState.driver);
+      await expect(row).toHaveCount(1);
+      await row.locator('form.enrol-ext input[name="name"]').fill('PW Del Host');
+      await row.locator('form.enrol-ext button[type="submit"]').click();
+      await page.waitForLoadState();
+      await expect(carRow(page, delState.driver).locator('td.car-occupancy')).toHaveText('1/4');
+    } finally {
+      await context.close();
+    }
+
+    const accContext = await browser.newContext();
+    const accPage = await accContext.newPage();
+    try {
+      await loginAs(accPage, 'accountant');
+      delState.balanceBefore = await getFinalMemberBalance(accPage, financeUrl());
+      await submitMemberFinanceEntry(accPage, delState.managerUser.user_id, 'out', {
+        amount: '123',
+        note: `PW del payment ${run.runId}`,
+        raceId: String(delState.race.id),
+      });
+      delState.balanceWithPayment = await getFinalMemberBalance(accPage, financeUrl());
+    } finally {
+      await accContext.close();
+    }
+  });
+
+  test('payment lowers the balance before deletion', async ({ page }) => {
+    await loginAs(page, 'accountant');
+    expect(delState.balanceWithPayment).not.toBe(delState.balanceBefore);
+    await page.goto(financeUrl());
+    await expect(page.locator('body')).toContainText(`PW del payment ${delState.run.runId}`);
+  });
+
+  test('non-registrar cannot delete the race', async ({ page }) => {
+    await loginAs(page, 'member');
+    await page.goto(`./race_del_exc.php?id=${delState.race.id}`);
+    await page.goto(`./race_cars.php?id_zav=${delState.race.id}`);
+    await expect(carRow(page, delState.driver)).toHaveCount(1);
+  });
+
+  test('registrar deletes race: cars gone, payments stornoed', async ({ page, browser }) => {
+    await loginAs(page, 'registrar');
+    await page.goto(`./race_del_exc.php?id=${delState.race.id}`);
+
+    await page.goto(`./race_cars.php?id_zav=${delState.race.id}`);
+    await expect(carRow(page, delState.driver)).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('PW Del Host');
+
+    const accContext = await browser.newContext();
+    const accPage = await accContext.newPage();
+    try {
+      await loginAs(accPage, 'accountant');
+      expect(await getFinalMemberBalance(accPage, financeUrl())).toBe(delState.balanceBefore);
+      // stornoed rows are hidden from the member's finance view
+      await expect(accPage.locator('body')).not.toContainText(`PW del payment ${delState.run.runId}`);
+    } finally {
+      await accContext.close();
     }
   });
 });
