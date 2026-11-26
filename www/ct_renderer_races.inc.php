@@ -59,6 +59,15 @@ class RegistrationRenderer implements IColumnContentRenderer {
 class ActivityRenderer implements IColumnContentRenderer {
 
     public function render(RowData $row, array $options = []): string {
+        global $g_enable_race_transport;
+        $html = $this->renderMain($row, $options);
+        if ($g_enable_race_transport && ($row->rec['transport'] ?? null) == 4) {
+            $html .= " / <A HREF=\"javascript:open_win('./race_cars.php?id_zav=".$row->rec['id']."','')\" title=\"Auta\">&#x1F697;</A>";
+        }
+        return $html;
+    }
+
+    private function renderMain(RowData $row, array $options = []): string {
 
         global $usr;
 
