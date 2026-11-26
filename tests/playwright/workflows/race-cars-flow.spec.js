@@ -2,7 +2,14 @@ const { test, expect } = require('@playwright/test');
 const { TEST_USERS } = require('../constants/users');
 const { getCurrentUser } = require('../helpers/api');
 const { loginAs, postFormInSession } = require('../helpers/browser');
-const { createRace, setMemberSmallManager } = require('../helpers/app-actions');
+const {
+  createPaymentRule,
+  createRace,
+  setMemberFinanceType,
+  setMemberSmallManager,
+  submitMemberRaceRegistration,
+} = require('../helpers/app-actions');
+const { financeRow, runRaceFinanceWizard } = require('../helpers/race-finance');
 const {
   addUtcDays,
   createWorkflowRun,
@@ -278,5 +285,223 @@ test.describe.serial('Race cars flow', () => {
 
     await page.goto(carsUrl(state.race.id));
     await expect(page.locator('#cars-km')).toHaveText('55');
+  });
+});
+
+// Task 6: race finance prefill of the transport column from cars.
+const finState = {};
+
+async function payruleIds(page) {
+  await page.goto('./index.php?id=800&subid=5');
+  const hrefs = await page.locator('a[href*="fin_payrule_del_exc.php?id="]')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href') || ''));
+  return new Set(hrefs.map((href) => href.match(/id=(\d+)/)?.[1]).filter(Boolean));
+}
+
+async function readKmRate(page) {
+  await page.goto('./index.php?id=800&subid=8');
+  return page.locator('#fin_km_rate').inputValue();
+}
+
+test.describe.serial('Race cars finance prefill', () => {
+  const financeUrl = () => `./race_finance_view.php?race_id=${finState.race.id}`;
+  const carButton = (page) => page.locator('button[title="Předvyplnit dopravu z aut"]');
+
+  async function clickCarPrefill(page) {
+    await page.goto(financeUrl());
+    await Promise.all([
+      page.waitForURL(/carfill=1/),
+      carButton(page).click(),
+    ]);
+    await page.waitForLoadState();
+  }
+
+  async function expectCarAmounts(page) {
+    const member = financeRow(page, finState.memberName);
+    const manager = financeRow(page, finState.managerName);
+    const small = financeRow(page, finState.smallName);
+    await expect(member.transport).toHaveText('✔+300');
+    await expect(manager.transport).toHaveText('✔-200');
+    await expect(small.transport).toHaveText('✔-100');
+    await expect(member.amount).toHaveValue('300');
+    await expect(manager.amount).toHaveValue('-200');
+    await expect(small.amount).toHaveValue('-100');
+  }
+
+  test.beforeAll(async ({ browser }) => {
+    const run = createWorkflowRun('race-cars-finance');
+    finState.run = run;
+    finState.memberUser = await getCurrentUser(browser, TEST_USERS.member);
+    finState.managerUser = await getCurrentUser(browser, TEST_USERS.manager);
+    finState.smallUser = await getCurrentUser(browser, TEST_USERS.smallManager);
+    const sortName = (u) => `${u.surname} ${u.name}`;
+    finState.memberName = sortName(finState.memberUser);
+    finState.managerName = sortName(finState.managerUser);
+    finState.smallName = sortName(finState.smallUser);
+
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await loginAs(page, 'registrar');
+      finState.race = await createRace(page, {
+        name: `PW cars fin ${run.runId}`,
+        date: formatCzDate(addUtcDays(new Date(), 14)),
+        categories: 'H21;D21',
+        transport: '4',
+        eventType: 'T',
+        entryDate1: formatCzDate(addUtcDays(new Date(), 3)),
+      });
+    } finally {
+      await context.close();
+    }
+    const raceId = String(finState.race.id);
+
+    // member: registers, drives own car
+    const mContext = await browser.newContext();
+    const mPage = await mContext.newPage();
+    try {
+      await loginAs(mPage, 'member');
+      await mPage.goto(`./us_race_regon.php?id_zav=${raceId}&id_us=${finState.memberUser.user_id}`);
+      await submitMemberRaceRegistration(mPage, {
+        id_us: String(finState.memberUser.user_id), id_zav: raceId, novy: '1', kat: 'D21',
+      });
+      await mPage.goto(`./race_cars.php?id_zav=${raceId}`);
+      await postFormInSession(mPage, './race_cars_exc.php', {
+        action: 'add_car', id_zav: raceId, id_driver: 'self', seats: '4',
+      });
+      await mPage.goto(`./race_cars.php?id_zav=${raceId}`);
+      finState.carId = await mPage.locator('tr.car').first().getAttribute('data-car-id');
+    } finally {
+      await mContext.close();
+    }
+
+    // manager: registers, enrols self + one external
+    const gContext = await browser.newContext();
+    const gPage = await gContext.newPage();
+    try {
+      await loginAs(gPage, 'manager');
+      await gPage.goto(`./us_race_regon.php?id_zav=${raceId}&id_us=${finState.managerUser.user_id}`);
+      await submitMemberRaceRegistration(gPage, {
+        id_us: String(finState.managerUser.user_id), id_zav: raceId, novy: '1', kat: 'H21',
+      });
+      await gPage.goto(`./race_cars.php?id_zav=${raceId}`);
+      for (const fields of [{ who: 'self' }, { who: 'ext', name: 'PW Fin Host' }]) {
+        await postFormInSession(gPage, './race_cars_exc.php', {
+          action: 'enrol', id_zav: raceId, id_car: finState.carId, ...fields,
+        });
+      }
+    } finally {
+      await gContext.close();
+    }
+
+    // small manager: NOT registered, only in the car
+    const sContext = await browser.newContext();
+    const sPage = await sContext.newPage();
+    try {
+      await loginAs(sPage, 'smallManager');
+      await sPage.goto(`./race_cars.php?id_zav=${raceId}`);
+      await postFormInSession(sPage, './race_cars_exc.php', {
+        action: 'enrol', id_zav: raceId, id_car: finState.carId, who: 'self',
+      });
+    } finally {
+      await sContext.close();
+    }
+
+    const aContext = await browser.newContext();
+    const aPage = await aContext.newPage();
+    try {
+      await loginAs(aPage, 'accountant');
+      await aPage.goto(`./race_cars.php?id_zav=${raceId}`);
+      await postFormInSession(aPage, './race_cars_exc.php', { action: 'set_km', id_zav: raceId, km: '100' });
+      finState.originalRate = await readKmRate(aPage);
+    } finally {
+      await aContext.close();
+    }
+  });
+
+  test.afterAll(async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await loginAs(page, 'accountant');
+      await page.goto('./');
+      if (finState.managerFinTypeChanged) {
+        await setMemberFinanceType(page, finState.managerUser.user_id, finState.managerOriginalFinType);
+      }
+      for (const id of finState.createdRuleIds || []) {
+        await page.goto(`./fin_payrule_del_exc.php?id=${id}`);
+      }
+      if (finState.originalRate !== undefined && (await readKmRate(page)) !== finState.originalRate) {
+        await postFormInSession(page, './fin_settings_exc.php', { fin_km_rate: finState.originalRate });
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('prefill fills car amounts', async ({ page }) => {
+    await loginAs(page, 'accountant');
+    await page.goto(financeUrl());
+    await expect(carButton(page)).toBeVisible();
+    // before prefill smallManager is not among registered rows
+    await expect(financeRow(page, finState.smallName).transport).toHaveCount(0);
+
+    await clickCarPrefill(page);
+    await expectCarAmounts(page);
+    await expect(financeRow(page, finState.smallName).row.locator('td').last()).toContainText('F');
+
+    // nothing written to finance until "Změnit platby"
+    await page.goto(financeUrl());
+    for (const name of [finState.memberName, finState.managerName, finState.smallName]) {
+      const row = financeRow(page, name);
+      await expect(row.amount).toHaveValue('');
+      await expect(row.transport).toHaveText('✔');
+    }
+  });
+
+  test('prefill is idempotent', async ({ page }) => {
+    await loginAs(page, 'accountant');
+    await clickCarPrefill(page);
+    await expectCarAmounts(page);
+    for (const name of [finState.memberName, finState.managerName, finState.smallName]) {
+      await expect(page.locator('tr', { has: page.locator('a.adr_name', { hasText: name }) })).toHaveCount(1);
+    }
+  });
+
+  test('payrule does not cut driver credit', async ({ page }) => {
+    await loginAs(page, 'accountant');
+    const before = await payruleIds(page);
+    await createPaymentRule(page, {
+      sport: 'ob', eventType: 'T', financeType: '5', paymentType: 'C', amount: '50', chargedItems: ['2'],
+    });
+    const after = await payruleIds(page);
+    finState.createdRuleIds = [...after].filter((id) => !before.has(id));
+    expect(finState.createdRuleIds.length).toBe(1);
+
+    await page.goto(`./user_finance_type.php?user_id=${finState.managerUser.user_id}`);
+    const checked = page.locator('input[name="type"]:checked');
+    finState.managerOriginalFinType = (await checked.count()) ? await checked.getAttribute('value') : '0';
+    await setMemberFinanceType(page, finState.managerUser.user_id, 5);
+    finState.managerFinTypeChanged = true;
+
+    await page.goto(financeUrl());
+    await runRaceFinanceWizard(page);
+    await expect(financeRow(page, finState.memberName).transport).toHaveText('✔+300');
+    await expect(financeRow(page, finState.managerName).transport).toHaveText('✔-100');
+    await expect(financeRow(page, finState.memberName).amount).toHaveValue('300');
+    await expect(financeRow(page, finState.managerName).amount).toHaveValue('-100');
+  });
+
+  test('rate change does not change snapshotted race', async ({ page }) => {
+    await loginAs(page, 'accountant');
+    await page.goto('./');
+    await postFormInSession(page, './fin_settings_exc.php', { fin_km_rate: '5' });
+    try {
+      expect(await readKmRate(page)).toBe('5');
+      await clickCarPrefill(page);
+      await expectCarAmounts(page);
+    } finally {
+      await postFormInSession(page, './fin_settings_exc.php', { fin_km_rate: finState.originalRate });
+    }
   });
 });

@@ -162,6 +162,13 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
     });
 
     if ( perform === 'payrule' ) {
+        // transport from cars: use the calculated amount; driver credit (>= 0) is not subject to payrules
+        let keepTransport = false;
+        if ( row.dataset.carTransport !== undefined && Object.hasOwn ( modifiedElements, 'transport' ) ) {
+            const carTransport = Number(row.dataset.carTransport);
+            modifiedElements['transport'].value = carTransport;
+            keepTransport = carTransport >= 0;
+        }
         // default start fee if empty
         if ( Object.hasOwn ( modifiedElements, 'entryFee' ) ) {
           if ( !modifiedElements['entryFee'].value ) {
@@ -185,6 +192,7 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
                         if ( protocol ) dumpString += '  ✔ matched';
                         for (const [colName, element] of Object.entries(modifiedElements)) {
                             if ( ! Object.hasOwn(colTextMap, colName) ) continue; // only defined columns for payrules
+                            if ( keepTransport && colName === 'transport' ) continue; // car driver credit is not cut
                             let newVal = element.value;
                             let valueSet = false; // whether value was set by any rule
 
@@ -224,6 +232,7 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
             }
             for (const [colName, element] of Object.entries(modifiedElements)) {
                 if ( ! Object.hasOwn(colTextMap, colName) ) continue; // only defined columns for payrules
+                if ( keepTransport && colName === 'transport' ) continue; // keep car driver credit
                 if ( Object.hasOwn(element, 'rulevalue') ) {
                     element.value = element.rulevalue;
                     delete element.rulevalue;
@@ -377,3 +386,16 @@ function fillTableFromInput(perform, event) {
 			}
 		});
 };
+
+// prefill transport from cars (race transport type 4), rows carry data-car-transport
+function fillCarTransport() {
+	document.querySelectorAll('tr[data-car-transport]').forEach(row => {
+		fillFinanceRow(row, 'overwrite', { transport: Number(row.dataset.carTransport) }, false);
+	});
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+	if (new URLSearchParams(window.location.search).get('carfill') === '1') {
+		fillCarTransport();
+	}
+});

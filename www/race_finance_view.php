@@ -31,6 +31,45 @@ if (IsSet($payment))
 		$editor_id = $usr->user_id;
 		$id_zavod = $race_id;
 		$datum = null;
+		if ($payment == "cars")
+		{
+			// prefill transport from cars: ensure every member in the calculation has a zavxus row,
+			// snapshot the km rate; amounts are filled client side (nothing written to finance here)
+			require_once ('./common_race_cars.inc.php');
+			$res = query_db('SELECT * FROM '.TBL_RACE.' WHERE id='.$race_id.' LIMIT 1');
+			$race = $res ? mysqli_fetch_assoc($res) : null;
+			if ($g_enable_race_transport && $race && (int)$race['transport'] === 4)
+			{
+				$km = ($race['doprava_km'] !== null) ? (int)$race['doprava_km'] : 0;
+				if ($km > 0)
+				{
+					if ($race['doprava_sazba'] !== null)
+						$rate = (int)$race['doprava_sazba'];
+					else
+					{
+						$rate = (int)settings_get('fin_km_rate', '4');
+						query_db('UPDATE '.TBL_RACE.' SET doprava_sazba='.$rate.' WHERE id='.$race_id.' AND doprava_sazba IS NULL');
+					}
+					$amounts = race_cars_calc(race_cars_load($race_id), $km, $rate);
+					foreach (array_keys($amounts) as $car_user_id)
+					{
+						$car_user_id = (int)$car_user_id;
+						$res = query_db('SELECT id FROM '.TBL_ZAVXUS.' WHERE id_zavod='.$race_id.' AND id_user='.$car_user_id.' LIMIT 1');
+						if ($res && mysqli_num_rows($res) > 0)
+							continue;
+						// same as api_race_entry.php entryByFin
+						$result = query_db('INSERT INTO '.TBL_ZAVXUS.' (id_user, id_zavod, kat, pozn, pozn_in, termin, transport, ubytovani, participated, add_by_fin)'
+							. " SELECT id, '$race_id', '', '', 'vlozeno financnikem z aut', '0', '0', '0', '1', '1' FROM ".TBL_USER.' WHERE id='.$car_user_id);
+						if ($result !== false && mysqli_affected_rows($db_conn) > 0)
+							query_db('UPDATE '.TBL_RACE.' SET prihlasenych = prihlasenych + 1 WHERE id='.$race_id);
+					}
+				}
+			}
+			$_SESSION['flash_message'] = ob_get_clean();
+			$_SESSION['flash_message_type'] = 'success';
+			header("Location: ?race_id=" . $race_id . "&carfill=1");
+			exit;
+		}
 		if ($payment == "pay")
 		{
 			foreach ($_REQUEST as $var => $user_id)
