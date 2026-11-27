@@ -193,10 +193,13 @@ Spec: section „Změna 2026-11-27“ in `docs/superpowers/specs/2026-11-26-auta
 - `race_cars_km_deadline(array $race): int` — timestamp end of 7th day after `datum2 ?: datum`.
 - `race_cars_can_set_car_km(array $race, array $car): bool`.
 - exc action `set_car_km` (`id_car`, `km`); `set_km` removed.
+- exc action `set_rate` (`rate` 0–100), allowed `race_cars_can_set_rate(): bool` = finance || admin.
+- `race_cars_ensure_rate(array &$race): void` — fills NULL `doprava_sazba` from settings; called from race_cars.php, and race_new/race_edit exc when transport=4.
 
 - [ ] Calc tests (RED then GREEN): race 2 cars (100 km, 50 km, rate 4, 3+2 people) → everyone −240; external driver charged to creator; car without km → its people 0, others share only km cars; `charge=false` → all members 0; external passenger doubles adder's share.
 - [ ] Migration: replace `zavod.doprava_km` with `race_cars.km INT NULL`; same in db_init dump.
 - [ ] Page: per-car km cell (input form when allowed), warning „U N aut chybí km.“, own share line; remove race km form.
+- [ ] Rate: ensure on race save (transport=4) + page load; rate form on page for finance/admin; finance prefill no longer snapshots, render computes amounts whenever rate set.
 - [ ] Finance prefill + render use new calc; zavxus insert for all member payers.
-- [ ] E2E: driver sets km after registration deadline; driver blocked after deadline+7, finance allowed, leader allowed; soustředění prefill gives 0; update existing set_km tests to set_car_km.
+- [ ] E2E: driver sets km after registration deadline; driver blocked after deadline+7, finance allowed, leader allowed; soustředění prefill gives 0; update existing set_km tests to set_car_km; rate: new race gets global rate, finance changes race rate, member cannot, global change does not touch existing race.
 - [ ] Full regression, commit.

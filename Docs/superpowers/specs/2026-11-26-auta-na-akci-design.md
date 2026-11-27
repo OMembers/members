@@ -175,3 +175,4 @@ Rozhodl uživatel po prvním demu. **Nahrazuje** části „Data“ (`zavod.dopr
   - Soustředění (S) a ostatní (V, N, J *(moje volba)*): žádný výpočet, všichni členové v autech dostanou dopravu 0 (a záznam `zavxus` add_by_fin jako dřív).
   - Auto bez km: ve výpočtu se nepočítá, jeho lidé mají 0; stránka Auta i finance upozorní „U N aut chybí km.“ *(moje volba)*
 - API: km dál mimo API (beze změny endpointů).
+- **Sazba u akce (rozhodl uživatel):** `zavod.doprava_sazba` se naplní z `settings.fin_km_rate`, jakmile akce dostane `transport=4` (založení/úprava akce; u starších akcí typu 4 bez sazby při prvním otevření stránky Auta). Na stránce Auta je sazba vždy vidět a mění ji **finančník a admin** (celé číslo 0–100). Změna globální sazby se týká jen nových akcí. 🚗 ve financích sazbu už nesnapshotuje, jen použije sazbu akce; po změně sazby finančník znovu klikne 🚗 a uloží.
