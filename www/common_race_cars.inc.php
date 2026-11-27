@@ -88,8 +88,7 @@ function race_cars_charges(array $race): bool
 // Drivers may set km of their car until the end of the 7th day after the event (last day for multi-day events).
 function race_cars_km_deadline(array $race): int
 {
-	$end = ((int)($race['datum2'] ?? 0) > 0) ? (int)$race['datum2'] : (int)$race['datum'];
-	return (int)mktime(0, 0, 0, (int)date('n', $end), (int)date('j', $end) + 8, (int)date('Y', $end));
+	return race_cars_km_deadline_ts((int)$race['datum'], (int)($race['datum2'] ?? 0));
 }
 
 // Car km: finance, admin and the race leader always; registrator, the member driver

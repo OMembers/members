@@ -166,7 +166,7 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
 
     if ( perform === 'payrule' ) {
         // transport from cars: rules start from the car amount and the result overwrites the cell,
-        // driver credit (>= 0) is not subject to payrules
+        // car amounts are payments (< 0) or 0; only payments are subject to payrules, 0 stays 0
         let keepTransport = false;
         if ( isCarTransport ) {
             const carTransport = Number(row.dataset.carTransport);
@@ -197,7 +197,7 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
                         if ( protocol ) dumpString += '  ✔ matched';
                         for (const [colName, element] of Object.entries(modifiedElements)) {
                             if ( ! Object.hasOwn(colTextMap, colName) ) continue; // only defined columns for payrules
-                            if ( keepTransport && colName === 'transport' ) continue; // car driver credit is not cut
+                            if ( keepTransport && colName === 'transport' ) continue; // zero car amount (camps etc.) stays 0
                             let newVal = element.value;
                             let valueSet = false; // whether value was set by any rule
 
@@ -237,7 +237,7 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
             }
             for (const [colName, element] of Object.entries(modifiedElements)) {
                 if ( ! Object.hasOwn(colTextMap, colName) ) continue; // only defined columns for payrules
-                if ( keepTransport && colName === 'transport' ) continue; // keep car driver credit
+                if ( keepTransport && colName === 'transport' ) continue; // keep zero car amount
                 if ( Object.hasOwn(element, 'rulevalue') ) {
                     element.value = element.rulevalue;
                     delete element.rulevalue;

@@ -36,3 +36,16 @@ function race_cars_calc(array $cars, int $rate, bool $charge): array {
     }
     return $result;
 }
+
+// Last day a driver may enter km of their car: the 7th day after the event end ($datum2, or $datum
+// for one-day events). Midnight timestamp in the server timezone.
+function race_cars_km_last_day(int $datum, int $datum2): int {
+    $end = ($datum2 > 0) ? $datum2 : $datum;
+    return (int) mktime(0, 0, 0, (int) date('n', $end), (int) date('j', $end) + 7, (int) date('Y', $end));
+}
+
+// First midnight after race_cars_km_last_day(): from then on drivers can no longer enter km.
+function race_cars_km_deadline_ts(int $datum, int $datum2): int {
+    $end = ($datum2 > 0) ? $datum2 : $datum;
+    return (int) mktime(0, 0, 0, (int) date('n', $end), (int) date('j', $end) + 8, (int) date('Y', $end));
+}

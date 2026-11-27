@@ -136,7 +136,7 @@ else
 	if (isset($calc[$self_id]) && $calc[$self_id] != 0)
 		echo '<p>Orientační podíl pro tebe: <b id="cars-share">'.$calc[$self_id].' Kč</b> (platba)</p>';
 }
-echo '<p>Km k autu zadává řidič (u hosta ten, kdo auto vypsal) do '.Date2String(race_cars_km_deadline($race) - 86400).'.</p>';
+echo '<p>Km k autu zadává řidič (u hosta ten, kdo auto vypsal) do '.Date2String(race_cars_km_last_day((int)$race['datum'], (int)($race['datum2'] ?? 0))).'.</p>';
 
 DrawPageSubTitle('Auta');
 
