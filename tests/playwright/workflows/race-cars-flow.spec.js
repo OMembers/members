@@ -39,6 +39,11 @@ async function addCar(page, { driverName, seats, note = '' }) {
   await page.waitForLoadState();
 }
 
+async function readKmRate(page) {
+  await page.goto('./index.php?id=800&subid=8');
+  return page.locator('#fin_km_rate').inputValue();
+}
+
 test.describe.serial('Race cars flow', () => {
   test.beforeAll(async ({ browser }) => {
     const context = await browser.newContext();
@@ -256,49 +261,182 @@ test.describe.serial('Race cars flow', () => {
     await expect(carRow(page, state.driver1).locator('td.car-occupancy')).toHaveText('2/4');
   });
 
-  test('only leader/registrar/finance/admin can set km', async ({ page, browser }) => {
+  test('car km: creator of external-driver car and registrar can set it, others cannot', async ({ page, browser }) => {
+    const kmForm = (p) => carRow(p, state.driver1).locator('form.set-car-km');
+    const kmCell = (p) => carRow(p, state.driver1).locator('td.car-km');
+
     await loginAs(page, 'manager');
     await page.goto(carsUrl(state.race.id));
-    await expect(page.locator('form#set-km')).toHaveCount(0);
+    await expect(kmForm(page)).toHaveCount(0);
     await postFormInSession(page, './race_cars_exc.php', {
-      action: 'set_km',
-      id_zav: String(state.race.id),
-      km: '77',
+      action: 'set_car_km', id_zav: String(state.race.id), id_car: state.car1Id, km: '77',
     });
     await page.goto(carsUrl(state.race.id));
-    await expect(page.locator('#cars-km')).toHaveText('–');
+    await expect(kmCell(page)).toHaveText('–');
+    await expect(page.locator('#cars-missing-km')).toBeVisible();
+
+    const mContext = await browser.newContext();
+    const mPage = await mContext.newPage();
+    try {
+      await loginAs(mPage, 'member');
+      await mPage.goto(carsUrl(state.race.id));
+      await kmForm(mPage).locator('input[name="km"]').fill('120');
+      await kmForm(mPage).locator('button[type="submit"]').click();
+      await mPage.waitForLoadState();
+      await expect(mPage.locator('#cars-msg')).toHaveAttribute('data-msg', 'ok_km');
+      await expect(kmForm(mPage).locator('input[name="km"]')).toHaveValue('120');
+    } finally {
+      await mContext.close();
+    }
 
     const regContext = await browser.newContext();
     const regPage = await regContext.newPage();
     try {
       await loginAs(regPage, 'registrar');
-      await regPage.goto(carsUrl(state.race.id));
-      await expect(regPage.locator('form#set-km input[name="km"]')).toHaveValue('');
       await postFormInSession(regPage, './race_cars_exc.php', {
-        action: 'set_km',
-        id_zav: String(state.race.id),
-        km: '55',
+        action: 'set_car_km', id_zav: String(state.race.id), id_car: state.car1Id, km: '55',
       });
       await regPage.goto(carsUrl(state.race.id));
-      await expect(regPage.locator('form#set-km input[name="km"]')).toHaveValue('55');
+      await expect(kmForm(regPage).locator('input[name="km"]')).toHaveValue('55');
     } finally {
       await regContext.close();
     }
 
     await page.goto(carsUrl(state.race.id));
-    await expect(page.locator('#cars-km')).toHaveText('55');
+    await expect(kmCell(page)).toHaveText('55');
   });
 
-  test('set_km rejects non-integer and out-of-range values', async ({ page }) => {
+  test('set_car_km rejects non-integer and out-of-range values', async ({ page }) => {
     await loginAs(page, 'registrar');
     for (const km of ['12.5', '1e12', '-3', '10001', '0x10']) {
       await postFormInSession(page, './race_cars_exc.php', {
-        action: 'set_km',
-        id_zav: String(state.race.id),
-        km,
+        action: 'set_car_km', id_zav: String(state.race.id), id_car: state.car1Id, km,
       });
       await page.goto(carsUrl(state.race.id));
-      await expect(page.locator('form#set-km input[name="km"]')).toHaveValue('55');
+      await expect(carRow(page, state.driver1).locator('form.set-car-km input[name="km"]')).toHaveValue('55');
+    }
+  });
+
+  test('new race stores the global rate; only finance/admin change it', async ({ browser }) => {
+    const aContext = await browser.newContext();
+    const aPage = await aContext.newPage();
+    try {
+      await loginAs(aPage, 'accountant');
+      const globalRate = await readKmRate(aPage);
+      await aPage.goto(carsUrl(state.race.id));
+      const rateInput = aPage.locator('form#set-rate input[name="rate"]');
+      await expect(rateInput).toHaveValue(globalRate);
+
+      for (const role of ['member', 'registrar']) {
+        const ctx = await browser.newContext();
+        const p = await ctx.newPage();
+        try {
+          await loginAs(p, role);
+          await p.goto(carsUrl(state.race.id));
+          await expect(p.locator('form#set-rate')).toHaveCount(0);
+          await postFormInSession(p, './race_cars_exc.php', { action: 'set_rate', id_zav: String(state.race.id), rate: '9' });
+          await p.goto(carsUrl(state.race.id));
+          await expect(p.locator('#cars-rate')).toHaveText(globalRate);
+        } finally {
+          await ctx.close();
+        }
+      }
+
+      for (const bad of ['101', '-1', '2.5', 'abc']) {
+        await postFormInSession(aPage, './race_cars_exc.php', { action: 'set_rate', id_zav: String(state.race.id), rate: bad });
+      }
+      await aPage.goto(carsUrl(state.race.id));
+      await expect(rateInput).toHaveValue(globalRate);
+
+      const newRate = globalRate === '9' ? '8' : '9';
+      await rateInput.fill(newRate);
+      await aPage.locator('form#set-rate button[type="submit"]').click();
+      await aPage.waitForLoadState();
+      await expect(aPage.locator('#cars-msg')).toHaveAttribute('data-msg', 'ok_rate');
+      await expect(rateInput).toHaveValue(newRate);
+      expect(await readKmRate(aPage)).toBe(globalRate);
+    } finally {
+      await aContext.close();
+    }
+  });
+});
+
+// Car km after the event: member driver until the end of the 7th day after the event,
+// then only finance, admin and the race leader.
+const kmState = {};
+
+test.describe.serial('Race cars km deadline', () => {
+  const kmForm = (page) => page.locator('tr.car').first().locator('form.set-car-km');
+
+  test.beforeAll(async ({ browser }) => {
+    const run = createWorkflowRun('race-cars-km');
+    kmState.memberUser = await getCurrentUser(browser, TEST_USERS.member);
+    kmState.managerUser = await getCurrentUser(browser, TEST_USERS.manager);
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await loginAs(page, 'registrar');
+      for (const [key, daysAgo] of [['recent', 3], ['old', 10]]) {
+        const race = await createRace(page, {
+          name: `PW cars km ${key} ${run.runId}`,
+          date: formatCzDate(addUtcDays(new Date(), -daysAgo)),
+          categories: 'H21;D21',
+          transport: '4',
+          entryDate1: formatCzDate(addUtcDays(new Date(), -daysAgo - 2)),
+        });
+        await postFormInSession(page, './race_cars_exc.php', {
+          action: 'add_car', id_zav: String(race.id), id_driver: String(kmState.memberUser.user_id), seats: '3',
+        });
+        kmState[key] = race;
+      }
+      // manager leads the old race
+      await page.goto(`./race_boss_exc.php?id=${kmState.old.id}&boss=${kmState.managerUser.user_id}`);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('driver sets km after registration closed, within 7 days', async ({ page }) => {
+    await loginAs(page, 'member');
+    await page.goto(carsUrl(kmState.recent.id));
+    await expect(page.locator('form#add-car')).toHaveCount(0);
+    await kmForm(page).locator('input[name="km"]').fill('210');
+    await kmForm(page).locator('button[type="submit"]').click();
+    await page.waitForLoadState();
+    await expect(page.locator('#cars-msg')).toHaveAttribute('data-msg', 'ok_km');
+    await expect(kmForm(page).locator('input[name="km"]')).toHaveValue('210');
+  });
+
+  test('after 7 days driver and registrar cannot, finance and leader can', async ({ browser }) => {
+    const raceId = String(kmState.old.id);
+    for (const role of ['member', 'registrar']) {
+      const ctx = await browser.newContext();
+      const p = await ctx.newPage();
+      try {
+        await loginAs(p, role);
+        await p.goto(carsUrl(raceId));
+        await expect(kmForm(p)).toHaveCount(0);
+        const carId = await p.locator('tr.car').first().getAttribute('data-car-id');
+        await postFormInSession(p, './race_cars_exc.php', { action: 'set_car_km', id_zav: raceId, id_car: carId, km: '99' });
+        await p.goto(carsUrl(raceId));
+        await expect(p.locator('tr.car').first().locator('td.car-km')).toHaveText('–');
+      } finally {
+        await ctx.close();
+      }
+    }
+    for (const [role, km] of [['accountant', '150'], ['manager', '160']]) {
+      const ctx = await browser.newContext();
+      const p = await ctx.newPage();
+      try {
+        await loginAs(p, role);
+        await p.goto(carsUrl(raceId));
+        await kmForm(p).locator('input[name="km"]').fill(km);
+        await kmForm(p).locator('button[type="submit"]').click();
+        await p.waitForLoadState();
+        await expect(kmForm(p).locator('input[name="km"]')).toHaveValue(km);
+      } finally {
+        await ctx.close();
+      }
     }
   });
 });
@@ -313,11 +451,6 @@ async function payruleIds(page) {
   const hrefs = await page.locator('a[href*="fin_payrule_del_exc.php?id="]')
     .evaluateAll((links) => links.map((link) => link.getAttribute('href') || ''));
   return new Set(hrefs.map((href) => href.match(/id=(\d+)/)?.[1]).filter(Boolean));
-}
-
-async function readKmRate(page) {
-  await page.goto('./index.php?id=800&subid=8');
-  return page.locator('#fin_km_rate').inputValue();
 }
 
 async function readRaceEntries(page, raceId) {
@@ -345,10 +478,11 @@ test.describe.serial('Race cars finance prefill', () => {
   }
 
   // N = 4 people (driver member, manager + his external, smallManager), 1 car, km 100.
+  // Training: everyone incl. the driver pays the share, the driver gets no credit.
   function expectedAmounts(rate) {
     const share = (100 * rate) / 4;
     return {
-      member: Math.round(100 * rate - share),
+      member: Math.round(-share),
       manager: Math.round(-2 * share),
       small: Math.round(-share),
     };
@@ -447,7 +581,7 @@ test.describe.serial('Race cars finance prefill', () => {
     try {
       await loginAs(aPage, 'accountant');
       await aPage.goto(`./race_cars.php?id_zav=${raceId}`);
-      await postFormInSession(aPage, './race_cars_exc.php', { action: 'set_km', id_zav: raceId, km: '100' });
+      await postFormInSession(aPage, './race_cars_exc.php', { action: 'set_car_km', id_zav: raceId, id_car: finState.carId, km: '100' });
       finState.originalRate = await readKmRate(aPage);
     } finally {
       await aContext.close();
@@ -486,19 +620,12 @@ test.describe.serial('Race cars finance prefill', () => {
     expect(page.url()).not.toContain('carfill=1');
     await expect(financeRow(page, finState.smallName).transport).toHaveCount(0);
 
-    // km set but rate not snapshotted yet: no car amounts may be offered to the wizard
-    for (const name of [finState.memberName, finState.managerName]) {
-      await expect(financeRow(page, name).row).toBeVisible();
-      await expect(financeRow(page, name).row).not.toHaveAttribute('data-car-transport', /.*/);
-    }
-
     await clickCarPrefill(page);
     const filledUrl = page.url();
 
-    // rate snapshot stored on the race at first prefill
+    // race rate was stored from the global rate when the race was created
     await page.goto(`./race_cars.php?id_zav=${finState.race.id}`);
-    const rateText = await page.locator('p', { hasText: 'Sazba:' }).first().textContent();
-    finState.snapshotRate = Number(rateText.match(/Sazba:\s*(\d+)/)[1]);
+    finState.snapshotRate = Number(await page.locator('form#set-rate input[name="rate"]').inputValue());
     expect(finState.snapshotRate).toBe(Number(finState.originalRate));
 
     await page.goto(filledUrl);
@@ -531,7 +658,7 @@ test.describe.serial('Race cars finance prefill', () => {
     expect(Number(small.add_by_fin)).toBe(1);
   });
 
-  test('payrule does not cut driver credit', async ({ page }) => {
+  test('payrule subsidises car payments', async ({ page }) => {
     await loginAs(page, 'accountant');
     const before = await payruleIds(page);
     await createPaymentRule(page, {
@@ -566,7 +693,7 @@ test.describe.serial('Race cars finance prefill', () => {
     await expect(small.amount).toHaveValue(String(exp.small));
   });
 
-  test('rate change does not change snapshotted race', async ({ page }) => {
+  test('global rate change does not change an existing race', async ({ page }) => {
     await loginAs(page, 'accountant');
     await page.goto('./');
     const otherRate = finState.snapshotRate === 5 ? '6' : '5';
@@ -577,6 +704,20 @@ test.describe.serial('Race cars finance prefill', () => {
       await expectCarAmounts(page, finState.snapshotRate);
     } finally {
       await postFormInSession(page, './fin_settings_exc.php', { fin_km_rate: finState.originalRate });
+    }
+  });
+
+  test('race rate change by finance changes the prefill', async ({ page }) => {
+    await loginAs(page, 'accountant');
+    const raceId = String(finState.race.id);
+    const newRate = finState.snapshotRate + 2;
+    await page.goto('./');
+    await postFormInSession(page, './race_cars_exc.php', { action: 'set_rate', id_zav: raceId, rate: String(newRate) });
+    try {
+      await clickCarPrefill(page);
+      await expectCarAmounts(page, newRate);
+    } finally {
+      await postFormInSession(page, './race_cars_exc.php', { action: 'set_rate', id_zav: raceId, rate: String(finState.snapshotRate) });
     }
   });
 
@@ -723,5 +864,59 @@ test.describe.serial('Race delete cleanup', () => {
     } finally {
       await accContext.close();
     }
+  });
+});
+
+// Camps (and other non race/training events): no car cost sharing, prefill gives 0.
+test.describe.serial('Race cars camp prefill', () => {
+  const campState = {};
+
+  test.beforeAll(async ({ browser }) => {
+    const run = createWorkflowRun('race-cars-camp');
+    campState.memberUser = await getCurrentUser(browser, TEST_USERS.member);
+    campState.memberName = `${campState.memberUser.surname} ${campState.memberUser.name}`;
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await loginAs(page, 'registrar');
+      campState.race = await createRace(page, {
+        name: `PW cars camp ${run.runId}`,
+        date: formatCzDate(addUtcDays(new Date(), 14)),
+        categories: 'H21;D21',
+        transport: '4',
+        eventType: 'S',
+        entryDate1: formatCzDate(addUtcDays(new Date(), 3)),
+      });
+      const raceId = String(campState.race.id);
+      await postFormInSession(page, './race_cars_exc.php', {
+        action: 'add_car', id_zav: raceId, id_driver: String(campState.memberUser.user_id), seats: '3',
+      });
+      await page.goto(carsUrl(raceId));
+      const carId = await page.locator('tr.car').first().getAttribute('data-car-id');
+      await postFormInSession(page, './race_cars_exc.php', { action: 'set_car_km', id_zav: raceId, id_car: carId, km: '300' });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('cars page says transport is not charged', async ({ page }) => {
+    await loginAs(page, 'member');
+    await page.goto(carsUrl(campState.race.id));
+    await expect(page.locator('#cars-no-charge')).toBeVisible();
+    await expect(page.locator('#cars-share')).toHaveCount(0);
+  });
+
+  test('prefill adds the driver with transport 0', async ({ page }) => {
+    await loginAs(page, 'accountant');
+    await page.goto(`./race_finance_view.php?race_id=${campState.race.id}`);
+    await expect(page.locator('#cars-fin-no-charge')).toBeVisible();
+    await Promise.all([
+      page.waitForURL(/carfill=1/),
+      page.locator('button[title="Předvyplnit dopravu z aut"]').click(),
+    ]);
+    await page.waitForLoadState();
+    const row = financeRow(page, campState.memberName);
+    await expect(row.row).toHaveAttribute('data-car-transport', '0');
+    await expect(row.amount).not.toHaveValue(/-/);
   });
 });

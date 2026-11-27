@@ -19,6 +19,7 @@ $sql[0] = "CREATE TABLE `".TBL_RACE_CARS."` (
   `driver_name` varchar(100) DEFAULT NULL,
   `seats` tinyint(3) UNSIGNED NOT NULL,
   `note` varchar(255) DEFAULT NULL,
+  `km` int(11) DEFAULT NULL,
   `id_created_by` smallint(5) UNSIGNED NOT NULL,
   PRIMARY KEY (`id`),
   KEY `id_zavod` (`id_zavod`)
@@ -43,8 +44,8 @@ $sql[2] = "CREATE TABLE `".TBL_SETTINGS."` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci COMMENT='nastaveni aplikace';";
 $sql[3] = "INSERT INTO `".TBL_SETTINGS."` (`name`, `value`) VALUES ('fin_km_rate', '4')";
 
-# *** zavod: pocet km a sazba pro dopravu vlastnimi auty
-$sql[4] = "ALTER TABLE `".TBL_RACE."` ADD COLUMN `doprava_km` INT NULL DEFAULT NULL, ADD COLUMN `doprava_sazba` INT NULL DEFAULT NULL";
+# *** zavod: sazba Kc/km pro dopravu vlastnimi auty (km jsou u jednotlivych aut)
+$sql[4] = "ALTER TABLE `".TBL_RACE."` ADD COLUMN `doprava_sazba` INT NULL DEFAULT NULL";
 
 //#############################################################################
 

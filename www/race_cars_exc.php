@@ -85,7 +85,7 @@ if (!$g_enable_race_transport || !$race || (int)$race['transport'] !== 4)
 $is_admin = race_cars_is_admin($race);
 $is_open = race_cars_is_open($race);
 
-if ($action !== 'set_km' && !$is_open && !$is_admin)
+if (!in_array($action, ['set_car_km', 'set_rate'], true) && !$is_open && !$is_admin)
 	race_cars_back($id_zav, 'err_closed');
 
 $cars = race_cars_load($id_zav);
@@ -171,8 +171,11 @@ switch ($action)
 		}
 		race_cars_back($id_zav, 'err_input');
 
-	case 'set_km':
-		if (!race_cars_can_set_km($race))
+	case 'set_car_km':
+		$car = race_cars_find_car($cars, (int)($_POST['id_car'] ?? 0));
+		if ($car === null)
+			race_cars_back($id_zav, 'err_input');
+		if (!race_cars_can_set_car_km($race, $car))
 			race_cars_back($id_zav, 'err_perm');
 		$km = trim((string)($_POST['km'] ?? ''));
 		if ($km === '')
@@ -181,8 +184,17 @@ switch ($action)
 			$km_sql = (string)(int)$km;
 		else
 			race_cars_back($id_zav, 'err_input');
-		query_db('UPDATE '.TBL_RACE.' SET doprava_km='.$km_sql.' WHERE id='.$id_zav);
+		query_db('UPDATE '.TBL_RACE_CARS.' SET km='.$km_sql.' WHERE id='.$car['id']);
 		race_cars_back($id_zav, 'ok_km');
+
+	case 'set_rate':
+		if (!race_cars_can_set_rate())
+			race_cars_back($id_zav, 'err_perm');
+		$rate = trim((string)($_POST['rate'] ?? ''));
+		if (!ctype_digit($rate) || strlen($rate) > 3 || (int)$rate > 100)
+			race_cars_back($id_zav, 'err_input');
+		query_db('UPDATE '.TBL_RACE.' SET doprava_sazba='.(int)$rate.' WHERE id='.$id_zav);
+		race_cars_back($id_zav, 'ok_rate');
 }
 
 race_cars_back($id_zav, 'err_input');

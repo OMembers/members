@@ -1,29 +1,32 @@
 <?php
-// Per-user car transport balance for one race. Pure function: no app bootstrap, no DB.
-// $cars: [ ['driver_user' => ?int, 'created_by' => int, 'people' => [ ['user' => ?int, 'added_by' => int], ... ] ], ... ]
-// Returns [user_id => int amount]. Positive = credit (driver), negative = debit (passenger).
-// External drivers and external passengers are booked to created_by / added_by.
-function race_cars_calc(array $cars, int $km, int $rate): array {
-    $count = count($cars);
-    $people = 0;
+// Per-user car transport amounts for one race. Pure function: no app bootstrap, no DB.
+// $cars: [ ['driver_user' => ?int, 'created_by' => int, 'km' => ?int,
+//           'people' => [ ['user' => ?int, 'added_by' => int], ... ] ], ... ]
+// $charge: false for event types without car cost sharing (camps etc.) -> everyone 0.
+// Returns [user_id => int amount] for every member responsible for someone in a car (negative = payment).
+// Drivers get no credit (reimbursed by travel order outside members); they pay a share like everyone.
+// External drivers are booked to created_by, external passengers to added_by.
+// Cars without km are left out of the total and their people pay 0.
+function race_cars_calc(array $cars, int $rate, bool $charge): array {
+    $total = 0;
+    $n = 0;
     foreach ($cars as $car) {
-        $people += count($car['people']);
+        if ($charge && ($car['km'] ?? null) !== null && $car['km'] > 0) {
+            $total += $car['km'] * $rate;
+            $n += 1 + count($car['people']);
+        }
     }
-    $n = $count + $people;
-    if ($km <= 0 || $n === 0) {
-        return [];
-    }
-
-    $total = $km * $rate * $count;
-    $share = $total / $n;
+    $share = ($n > 0) ? $total / $n : 0;
 
     $acc = [];
     foreach ($cars as $car) {
+        $counted = $charge && ($car['km'] ?? null) !== null && $car['km'] > 0;
+        $amount = $counted ? -$share : 0;
         $payer = $car['driver_user'] ?? $car['created_by'];
-        $acc[$payer] = ($acc[$payer] ?? 0) + ($km * $rate - $share);
+        $acc[$payer] = ($acc[$payer] ?? 0) + $amount;
         foreach ($car['people'] as $person) {
             $payer = $person['user'] ?? $person['added_by'];
-            $acc[$payer] = ($acc[$payer] ?? 0) - $share;
+            $acc[$payer] = ($acc[$payer] ?? 0) + $amount;
         }
     }
 

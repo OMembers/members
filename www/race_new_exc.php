@@ -118,6 +118,11 @@ else
 		or die("Chyba při provádění dotazu do databáze.");
 	if ($result == FALSE)
 		die ("Nepodařilo se vložit údaje o závodě.");
+	if ($transport == 4)
+	{
+		require_once ('./common_race_cars.inc.php');
+		race_cars_ensure_rate((int)mysqli_insert_id($db_conn));
+	}
 }
 ?>
 <SCRIPT LANGUAGE="JavaScript">

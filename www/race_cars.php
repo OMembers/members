@@ -27,6 +27,7 @@ $cars_messages = [
 	'ok_enrol' => 'Zápis do auta proběhl.',
 	'ok_unenrol' => 'Zápis byl odebrán.',
 	'ok_km' => 'Počet km byl uložen.',
+	'ok_rate' => 'Sazba byla uložena.',
 	'err_closed' => 'Přihlášky jsou uzavřeny, auta už nelze měnit.',
 	'err_perm' => 'Na tuto akci nemáte oprávnění.',
 	'err_dup' => 'Člen už je na této akci v některém autě.',
@@ -57,6 +58,12 @@ if (!$g_enable_race_transport || !$race || (int)$race['transport'] !== 4)
 	echo '<BUTTON onclick="javascript:close_popup();">Zavři</BUTTON>';
 	HTML_Footer();
 	exit;
+}
+
+if ($race['doprava_sazba'] === null)
+{
+	race_cars_ensure_rate($id_zav);
+	$race['doprava_sazba'] = (string)race_cars_rate($race);
 }
 
 $is_admin = race_cars_is_admin($race);
@@ -101,33 +108,35 @@ if ($msg !== '' && isset($cars_messages[$msg]))
 if (!$is_open)
 	echo '<p>Přihlášky jsou uzavřeny'.($is_admin ? ' – úpravy jsou možné jen pro správce.' : ', stránka je jen ke čtení.').'</p>';
 
-// km + indicative share
-$km = ($race['doprava_km'] !== null) ? (int)$race['doprava_km'] : null;
-$rate = ($race['doprava_sazba'] !== null) ? (int)$race['doprava_sazba'] : (int)settings_get('fin_km_rate', '4');
+// rate + indicative share
+$rate = race_cars_rate($race);
+$charges = race_cars_charges($race);
 
-if (race_cars_can_set_km($race))
+if (race_cars_can_set_rate())
 {
-	echo '<form id="set-km" method="post" action="race_cars_exc.php">'.hidden_fields('set_km', $id_zav);
-	echo 'Vzdálenost (km): <input type="number" name="km" min="0" value="'.($km !== null ? $km : '').'" size="6"> ';
-	echo '<button type="submit">Uložit km</button></form>';
+	echo '<form id="set-rate" method="post" action="race_cars_exc.php">'.hidden_fields('set_rate', $id_zav);
+	echo 'Sazba (Kč/km): <input type="number" name="rate" min="0" max="100" value="'.$rate.'" style="width:4em"> ';
+	echo '<button type="submit">Uložit sazbu</button></form>';
 }
 else
-{
-	echo '<p>Vzdálenost (km): <span id="cars-km">'.($km !== null ? $km : '–').'</span></p>';
-}
+	echo '<p>Sazba: <span id="cars-rate">'.$rate.'</span> Kč/km</p>';
 
-if ($km !== null && $km > 0)
+if (!$charges)
+	echo '<p id="cars-no-charge">U tohoto typu akce se doprava auty nepočítá (0 Kč).</p>';
+else
 {
-	$calc = race_cars_calc($cars, $km, $rate);
-	echo '<p>Sazba: '.$rate.' Kč/km';
-	if (isset($calc[$self_id]))
-	{
-		$amount = $calc[$self_id];
-		echo ' · Orientační podíl pro tebe: <b id="cars-share">'.$amount.' Kč</b> '
-			.($amount >= 0 ? '(připsání)' : '(platba)');
-	}
-	echo '</p>';
+	echo '<p>Náklady = km auta × sazba, sečtené za všechna auta a rozdělené rovným dílem mezi všechny v autech (i řidiče). Řidiči se km proplácí cestovním příkazem.</p>';
+	$missing = 0;
+	foreach ($cars as $car)
+		if ($car['km'] === null)
+			$missing++;
+	if ($missing > 0)
+		echo '<p id="cars-missing-km" class="TextAlert">U '.$missing.' aut chybí km – do výpočtu se nepočítají.</p>';
+	$calc = race_cars_calc($cars, $rate, true);
+	if (isset($calc[$self_id]) && $calc[$self_id] != 0)
+		echo '<p>Orientační podíl pro tebe: <b id="cars-share">'.$calc[$self_id].' Kč</b> (platba)</p>';
 }
+echo '<p>Km k autu zadává řidič (u hosta ten, kdo auto vypsal) do '.Date2String(race_cars_km_deadline($race) - 86400).'.</p>';
 
 DrawPageSubTitle('Auta');
 
@@ -136,7 +145,7 @@ if (count($cars) == 0)
 else
 {
 	echo '<table id="cars" class="ctmc" cellspacing="0" cellpadding="3" border="1">';
-	echo '<tr><th>Řidič</th><th>Obsazeno</th><th>Poznámka</th><th>Lidé</th>'.($can_write ? '<th>Zápis</th>' : '').'</tr>';
+	echo '<tr><th>Řidič</th><th>Obsazeno</th><th>Km</th><th>Poznámka</th><th>Lidé</th>'.($can_write ? '<th>Zápis</th>' : '').'</tr>';
 	foreach ($cars as $car)
 	{
 		$occupied = count($car['people']);
@@ -155,6 +164,15 @@ else
 		}
 		echo '</td>';
 		echo '<td class="car-occupancy">'.$occupied.'/'.$car['seats'].'</td>';
+		echo '<td class="car-km">';
+		if (race_cars_can_set_car_km($race, $car))
+			echo '<form class="set-car-km" method="post" action="race_cars_exc.php">'.hidden_fields('set_car_km', $id_zav)
+				.'<input type="hidden" name="id_car" value="'.$car['id'].'">'
+				.'<input type="number" name="km" min="0" max="10000" value="'.($car['km'] !== null ? $car['km'] : '').'" style="width:5em"> '
+				.'<button type="submit">Uložit km</button></form>';
+		else
+			echo ($car['km'] !== null ? $car['km'] : '–');
+		echo '</td>';
 		echo '<td class="car-note">'.race_cars_h($car['note']).'</td>';
 		echo '<td><ul class="car-people">';
 		foreach ($car['people'] as $person)

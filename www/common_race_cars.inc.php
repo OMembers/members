@@ -36,6 +36,7 @@ function race_cars_load(int $race_id): array
 				'created_by' => (int)$row['id_created_by'],
 				'seats' => (int)$row['seats'],
 				'note' => (string)($row['note'] ?? ''),
+				'km' => ($row['km'] !== null) ? (int)$row['km'] : null,
 				'people' => [],
 			];
 		}
@@ -78,12 +79,55 @@ function race_cars_is_admin(array $race): bool
 		|| ($usr->user_id > 0 && (int)($race['vedouci'] ?? 0) == $usr->user_id);
 }
 
-// km may be set by the race leader, registrator, finance or admin (not by managers).
-function race_cars_can_set_km(array $race): bool
+// Car cost sharing applies to races and trainings only; other event types get transport 0.
+function race_cars_charges(array $race): bool
+{
+	return in_array((string)($race['typ0'] ?? ''), ['Z', 'T'], true);
+}
+
+// Drivers may set km of their car until the end of the 7th day after the event (last day for multi-day events).
+function race_cars_km_deadline(array $race): int
+{
+	$end = ((int)($race['datum2'] ?? 0) > 0) ? (int)$race['datum2'] : (int)$race['datum'];
+	return (int)mktime(0, 0, 0, (int)date('n', $end), (int)date('j', $end) + 8, (int)date('Y', $end));
+}
+
+// Car km: finance, admin and the race leader always; registrator, the member driver
+// (or the creator of a car with an external driver) until race_cars_km_deadline().
+function race_cars_can_set_car_km(array $race, array $car): bool
 {
 	global $usr;
-	return IsLoggedAdmin() || IsLoggedRegistrator() || IsLoggedFinance()
-		|| ($usr->user_id > 0 && (int)($race['vedouci'] ?? 0) == $usr->user_id);
+	if (!IsLoggedUser())
+		return false;
+	$uid = (int)$usr->user_id;
+	if (IsLoggedAdmin() || IsLoggedFinance() || ($uid > 0 && (int)($race['vedouci'] ?? 0) == $uid))
+		return true;
+	if (GetCurrentDate() >= race_cars_km_deadline($race))
+		return false;
+	if (IsLoggedRegistrator())
+		return true;
+	if ($car['driver_user'] !== null)
+		return $car['driver_user'] === $uid;
+	return $car['created_by'] == $uid;
+}
+
+// Rate (CZK/km) of the race may be changed by finance and admin only.
+function race_cars_can_set_rate(): bool
+{
+	return IsLoggedFinance() || IsLoggedAdmin();
+}
+
+// Car transport rate of the race: stored rate, or the global setting when not stored yet.
+function race_cars_rate(array $race): int
+{
+	return ($race['doprava_sazba'] ?? null) !== null ? (int)$race['doprava_sazba'] : (int)settings_get('fin_km_rate', '4');
+}
+
+// Stores the global rate on a type-4 race that has none yet (race create/edit, first cars page load).
+function race_cars_ensure_rate(int $race_id): void
+{
+	$rate = (int)settings_get('fin_km_rate', '4');
+	query_db('UPDATE '.TBL_RACE.' SET doprava_sazba='.$rate.' WHERE id='.$race_id.' AND transport=4 AND doprava_sazba IS NULL');
 }
 
 function race_cars_can_edit_car(array $race, array $car): bool

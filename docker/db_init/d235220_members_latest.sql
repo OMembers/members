@@ -1042,6 +1042,7 @@ CREATE TABLE `tst_race_cars` (
   `driver_name` varchar(100) DEFAULT NULL,
   `seats` tinyint(3) UNSIGNED NOT NULL,
   `note` varchar(255) DEFAULT NULL,
+  `km` int(11) DEFAULT NULL,
   `id_created_by` smallint(5) UNSIGNED NOT NULL,
   PRIMARY KEY (`id`),
   KEY `id_zavod` (`id_zavod`)
@@ -1218,7 +1219,6 @@ CREATE TABLE `tst_zavod` (
   `prihlasenych` smallint(6) NOT NULL DEFAULT 0,
   `cancelled` tinyint(1) NOT NULL DEFAULT 0,
   `entry_start` datetime DEFAULT NULL,
-  `doprava_km` int(11) DEFAULT NULL,
   `doprava_sazba` int(11) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci COMMENT='tabulka popisu zavodu';
 

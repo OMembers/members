@@ -36,11 +36,7 @@ $is_car_transport = $g_enable_race_transport && (int)($zaznam_z['transport'] ?? 
 $car_amounts = [];
 if ($is_car_transport) {
 	require_once ('./common_race_cars.inc.php');
-	$car_km = ($zaznam_z['doprava_km'] !== null) ? (int)$zaznam_z['doprava_km'] : 0;
-	$car_rate = ($zaznam_z['doprava_sazba'] !== null) ? (int)$zaznam_z['doprava_sazba'] : (int)settings_get('fin_km_rate', '4');
-	// only after the first prefill (rate snapshotted); before that the live rate must not leak into saved amounts
-	if ($zaznam_z['doprava_sazba'] !== null)
-		$car_amounts = race_cars_calc(race_cars_load($race_id), $car_km, $car_rate);
+	$car_amounts = race_cars_calc(race_cars_load($race_id), race_cars_rate($zaznam_z), race_cars_charges($zaznam_z));
 }
 
 //payement rules ordered for iteration default last, exact term first
@@ -405,6 +401,18 @@ function renderFormField(string $column, string $label, string $type = 'text', s
 <div class="form-field">
 	&nbsp;<br/>
 	<form method="post" action="?payment=cars&race_id=<?php echo $race_id; ?>" style="display:inline"><button type="submit" title="Předvyplnit dopravu z aut">🚗</button></form>
+<?php
+	$car_missing_km = 0;
+	if (race_cars_charges($zaznam_z))
+		foreach (race_cars_load($race_id) as $car_row)
+			if ($car_row['km'] === null)
+				$car_missing_km++;
+	echo '<span id="cars-fin-info" title="Sazba akce">'.race_cars_rate($zaznam_z).' Kč/km</span>';
+	if ($car_missing_km > 0)
+		echo ' <span id="cars-fin-missing-km" class="TextAlert">U '.$car_missing_km.' aut chybí km</span>';
+	if (!race_cars_charges($zaznam_z))
+		echo ' <span id="cars-fin-no-charge">(doprava auty se u tohoto typu akce nepočítá)</span>';
+?>
   </div>
 <?php } ?>
 	<span id="wizardInfoBtn"
