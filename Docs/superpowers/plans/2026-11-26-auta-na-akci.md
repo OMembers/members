@@ -176,3 +176,27 @@ Behaviour:
 
 - [ ] Run `php tests/php/*.php` and full `npm run test:e2e` in the autotest container. Expected: all pass except the 2 known upstream wizard failures.
 - [ ] Commit any fixes.
+
+---
+
+## Addendum 2026-11-27: per-car km, no driver credit
+
+Spec: section „Změna 2026-11-27“ in `docs/superpowers/specs/2026-11-26-auta-na-akci-design.md`.
+
+### Task 8: per-car km + new calculation
+
+**Files:** `www/_SQL/zmeny_3.5.3.680.sql.php`, `docker/db_init/d235220_members_latest.sql`, `www/lib/race_cars_calc.php`, `tests/php/race-cars-calc.php`, `www/common_race_cars.inc.php`, `www/race_cars.php`, `www/race_cars_exc.php`, `www/race_finance_view.php`, `www/race_finance.inc.php`, `tests/playwright/workflows/race-cars-flow.spec.js`.
+
+**Interfaces:**
+- `race_cars_calc(array $cars, int $rate, bool $charge): array` — car shape gains `'km' => ?int`. Returns `[user_id => int]` for **every** member payer (driver-member, created_by of external driver, passenger-member, added_by of externals), value 0 when `!$charge` or car has no km. Pure, `round()` at end.
+- `race_cars_charges(array $race): bool` — `typ0` in `['Z','T']`.
+- `race_cars_km_deadline(array $race): int` — timestamp end of 7th day after `datum2 ?: datum`.
+- `race_cars_can_set_car_km(array $race, array $car): bool`.
+- exc action `set_car_km` (`id_car`, `km`); `set_km` removed.
+
+- [ ] Calc tests (RED then GREEN): race 2 cars (100 km, 50 km, rate 4, 3+2 people) → everyone −240; external driver charged to creator; car without km → its people 0, others share only km cars; `charge=false` → all members 0; external passenger doubles adder's share.
+- [ ] Migration: replace `zavod.doprava_km` with `race_cars.km INT NULL`; same in db_init dump.
+- [ ] Page: per-car km cell (input form when allowed), warning „U N aut chybí km.“, own share line; remove race km form.
+- [ ] Finance prefill + render use new calc; zavxus insert for all member payers.
+- [ ] E2E: driver sets km after registration deadline; driver blocked after deadline+7, finance allowed, leader allowed; soustředění prefill gives 0; update existing set_km tests to set_car_km.
+- [ ] Full regression, commit.

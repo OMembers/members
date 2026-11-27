@@ -160,3 +160,18 @@ Přístup `IsLoggedFinance() || IsLoggedAdmin()`.
 3. Smažou se přihlášky (`zavxus`) a akce samotná.
 
 Potvrzovací dialog „Smazat“ v seznamu akcí na to upozorňuje.
+
+## Změna 2026-11-27: km u auta, řidič bez proplacení
+
+Rozhodl uživatel po prvním demu. **Nahrazuje** části „Data“ (`zavod.doprava_km`), „Výpočet“ a oprávnění „km zadá“ výše.
+
+- **Km u auta:** `race_cars.km INT NULL` (tam+zpět, dle cestovního příkazu). `zavod.doprava_km` zrušeno (větev nebyla nasazena → úprava přímo v migraci 3.5.3.680). Snapshot sazby `zavod.doprava_sazba` zůstává.
+- **Kdo zadá km:**
+  - do konce 7. dne po akci (konec = `datum2`, jinak `datum`): řidič-člen, u externího řidiče `id_created_by`; dále vedoucí akce, registrátor, finančník, admin *(moje volba)*;
+  - potom: jen finančník, admin, vedoucí akce (rozhodl uživatel).
+  - Km zadání je samostatné od ostatních úprav auta (ty dál končí uzávěrkou přihlášek pro běžné členy). Celé číslo 0–10000, prázdné = nezadáno.
+- **Výpočet podle typu akce (`typ0`):**
+  - Závod (Z), Trénink (T): `celkem = Σ km_auta × sazba` přes auta se zadanými km; `N` = lidé v těchto autech (řidiči + pasažéři, i externisté); `podil = celkem / N`. Každý platí `− podil × (1 + jeho externisté)`. **Řidič nic nedostává** (proplácí se cestovním příkazem mimo members). Externí řidič = externista `id_created_by` (platí za něj podíl) *(moje volba)*.
+  - Soustředění (S) a ostatní (V, N, J *(moje volba)*): žádný výpočet, všichni členové v autech dostanou dopravu 0 (a záznam `zavxus` add_by_fin jako dřív).
+  - Auto bez km: ve výpočtu se nepočítá, jeho lidé mají 0; stránka Auta i finance upozorní „U N aut chybí km.“ *(moje volba)*
+- API: km dál mimo API (beze změny endpointů).
