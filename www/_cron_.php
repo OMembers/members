@@ -27,6 +27,7 @@ header("Pragma: no-cache");
 
 require_once (dirname(__FILE__) .'/cfg/_globals.php');
 require_once (dirname(__FILE__) .'/connect.inc.php');
+require_once (dirname(__FILE__) .'/race_view.inc.php');
 
 if (php_sapi_name() !== 'cli') {
     if (!isset($_GET['secret']) || $_GET['secret'] !== $g_cron_secret) {
@@ -283,6 +284,8 @@ if (mysqli_num_rows($vysledek_m) > 0)
 	while ($zaznam_m=mysqli_fetch_array($vysledek_m))
 	{
 		$cnt_tested++;
+		// zavody v e-mailech sleduji vychozi pohled "Nase zavody" (#78)
+		$races_for_user = RaceDefaultViewFilter($races, (int)$zaznam_m['id_user']);
 /*
 		echo('Email - '.$zaznam_m['email'].'<br>');
 //		print_r($zaznam_m);
@@ -323,19 +326,19 @@ if (mysqli_num_rows($vysledek_m) > 0)
 			$active = false;
 			$lines = array();
 //			echo("Aktivní - Blížící se konec termínu přihlášek<br>\n");
-			for($ii = 0; $ii < sizeof($races); $ii++)
+			for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 			{
-				$new_reg = _GetNewReg($races[$ii],$curr_date);
+				$new_reg = _GetNewReg($races_for_user[$ii],$curr_date);
 /*
 				print_r($new_reg);
 				echo(' | ');
-				echo GetRaceTypeName($races[$ii]['typ']);
+				echo GetRaceTypeName($races_for_user[$ii]['typ']);
 				echo(' | ');
-				echo GetZebricekName2($races[$ii]['zebricek']);
+				echo GetZebricekName2($races_for_user[$ii]['zebricek']);
 				echo("<br>\n");
 */
-				$match_type = MatchRaceType($races[$ii]['typ'], $zaznam_m['type']);
-				$match_sub_type = MatchRaceSubType($races[$ii]['zebricek'], $zaznam_m['sub_type']);
+				$match_type = MatchRaceType($races_for_user[$ii]['typ'], $zaznam_m['type']);
+				$match_sub_type = MatchRaceSubType($races_for_user[$ii]['zebricek'], $zaznam_m['sub_type']);
 				
 				if ($new_reg[0] != 0 && $match_type && $match_sub_type)
 				{
@@ -344,13 +347,13 @@ if (mysqli_num_rows($vysledek_m) > 0)
 					if ($diff == $zaznam_m['daysbefore'])
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - priblizil se termin prihlasek<br>');
-						$lines[] = GetMailRaceInfoLineTf($races[$ii],$new_reg);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - priblizil se termin prihlasek<br>');
+						$lines[] = GetMailRaceInfoLineTf($races_for_user[$ii],$new_reg);
 					}
 					else if ($diff < $zaznam_m['daysbefore'])
 					{
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - vice se priblizil termin prihlasek<br>');
-						$lines[] = GetMailRaceInfoLineTf($races[$ii],$new_reg);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - vice se priblizil termin prihlasek<br>');
+						$lines[] = GetMailRaceInfoLineTf($races_for_user[$ii],$new_reg);
 					}
 				}
 			}
@@ -369,13 +372,13 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				// zmena terminu prihlasek
 				$active = false;
 				$lines = array();
-				for($ii = 0; $ii < sizeof($races); $ii++)
+				for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 				{
-					if (($races[$ii]['modify_flag'] & $g_racetype[0]['id']) != 0) 
+					if (($races_for_user[$ii]['modify_flag'] & $g_racetype[0]['id']) != 0) 
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - doslo ke zmene - ('.$races[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races[$ii]['modify_flag']).'<br>');
-						$lines[] = GetMailRaceInfoLine($races[$ii]);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - doslo ke zmene - ('.$races_for_user[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races_for_user[$ii]['modify_flag']).'<br>');
+						$lines[] = GetMailRaceInfoLine($races_for_user[$ii]);
 					}
 				}
 				if($active) // add to msg
@@ -392,13 +395,13 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				// pridani zavodu
 				$active = false;
 				$lines = array();
-				for($ii = 0; $ii < sizeof($races); $ii++)
+				for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 				{
-					if (($races[$ii]['modify_flag'] & $g_racetype[1]['id']) != 0)
+					if (($races_for_user[$ii]['modify_flag'] & $g_racetype[1]['id']) != 0)
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - doslo ke zmene - ('.$races[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races[$ii]['modify_flag']).'<br>');
-						$lines[] = GetMailRaceInfoLine($races[$ii]);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - doslo ke zmene - ('.$races_for_user[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races_for_user[$ii]['modify_flag']).'<br>');
+						$lines[] = GetMailRaceInfoLine($races_for_user[$ii]);
 					}
 				}
 				if($active) // add to msg
@@ -415,13 +418,13 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				// zmena terminu zavodu
 				$active = false;
 				$lines = array();
-				for($ii = 0; $ii < sizeof($races); $ii++)
+				for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 				{
-					if (($races[$ii]['modify_flag'] & $g_racetype[2]['id']) != 0)
+					if (($races_for_user[$ii]['modify_flag'] & $g_racetype[2]['id']) != 0)
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - doslo ke zmene - ('.$races[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races[$ii]['modify_flag']).'<br>');
-						$lines[] = GetMailRaceInfoLine($races[$ii]);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - doslo ke zmene - ('.$races_for_user[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races_for_user[$ii]['modify_flag']).'<br>');
+						$lines[] = GetMailRaceInfoLine($races_for_user[$ii]);
 					}
 				}
 				if($active) // add to msg
@@ -438,9 +441,9 @@ if (mysqli_num_rows($vysledek_m) > 0)
 			$active = false;
 			$lines = array();
 //			echo("Aktivní - Upozornit, že uplynul termín (reg)<br>\n");
-			for($ii = 0; $ii < sizeof($races); $ii++)
+			for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 			{
-				$old_reg = _GetOldReg($races[$ii],$curr_date);
+				$old_reg = _GetOldReg($races_for_user[$ii],$curr_date);
 //				print_r($old_reg);
 				if ($old_reg[0] != 0)
 				{
@@ -449,8 +452,8 @@ if (mysqli_num_rows($vysledek_m) > 0)
 					if ($diff == 1)
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - vcera byl termin prihlasek<br>');
-						$lines[] = GetMailRaceInfoLine($races[$ii]);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - vcera byl termin prihlasek<br>');
+						$lines[] = GetMailRaceInfoLine($races_for_user[$ii]);
 					}
 				}
 			}
