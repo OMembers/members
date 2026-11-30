@@ -13,7 +13,7 @@ DrawPageTitle('Kalendář závodů - Editace závodů');
 
 	function confirm_delete()
 	{
-		return confirm('Opravdu chcete smazat tento zavod?');
+		return confirm('Opravdu chcete smazat tento zavod? Budou smazana auta a stornovany platby teto akce.');
 	}
 
 	javascript:set_default_size(800,600);

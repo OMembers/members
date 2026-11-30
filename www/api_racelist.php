@@ -86,6 +86,7 @@ if (mysqli_num_rows($vysledek) > 0)
 			$data['Data'][$race_key]['NumberOfRaces'] = $zaznam['etap'];
 		if ($g_enable_race_transport)
 		{
+			$transport = '';
 			switch($zaznam['transport'])
 			{
 			case 0: 
@@ -99,6 +100,12 @@ if (mysqli_num_rows($vysledek) > 0)
 				break;
 			case 3: 
 				$transport = 'Sdílená';
+				break;
+			case 4: 
+				$transport = 'Auta';
+				break;
+			default:
+				$transport = '';
 				break;
 			}
 			$data['Data'][$race_key]['Transport'] = $transport;

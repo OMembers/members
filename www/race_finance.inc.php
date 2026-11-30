@@ -31,6 +31,14 @@ $zaznam_z = mysqli_fetch_array($vysledek_z);
 
 $zebricek = ( $zaznam_z['zebricek'] ?? 0 );
 
+// transport by cars (type 4): per-user amounts for prefill, [user_id => int]
+$is_car_transport = $g_enable_race_transport && (int)($zaznam_z['transport'] ?? 0) === 4;
+$car_amounts = [];
+if ($is_car_transport) {
+	require_once ('./common_race_cars.inc.php');
+	$car_amounts = race_cars_calc(race_cars_load($race_id), race_cars_rate($zaznam_z), race_cars_charges($zaznam_z));
+}
+
 //payement rules ordered for iteration default last, exact term first
 $pay = ['rule' => []];
 $sql = 'SELECT * FROM '.TBL_PAYRULES." WHERE (`typ`='" . $zaznam_z['typ'] .
@@ -389,6 +397,24 @@ function renderFormField(string $column, string $label, string $type = 'text', s
 	&nbsp;<br/>
 	<button onclick="fillTableFromInput('payrule',event)" title="Vyplň platby podle pravidel">🪄</button>
   </div>  
+<?php if ($is_car_transport) { ?>
+<div class="form-field">
+	&nbsp;<br/>
+	<form method="post" action="?payment=cars&race_id=<?php echo $race_id; ?>" style="display:inline"><button type="submit" title="Předvyplnit dopravu z aut">🚗</button></form>
+<?php
+	$car_missing_km = 0;
+	if (race_cars_charges($zaznam_z))
+		foreach (race_cars_load($race_id) as $car_row)
+			if ($car_row['km'] === null)
+				$car_missing_km++;
+	echo '<span id="cars-fin-info" title="Sazba akce">'.race_cars_rate($zaznam_z).' Kč/km</span>';
+	if ($car_missing_km > 0)
+		echo ' <span id="cars-fin-missing-km" class="TextAlert">U '.$car_missing_km.' aut chybí km</span>';
+	if (!race_cars_charges($zaznam_z))
+		echo ' <span id="cars-fin-no-charge">(doprava auty se u tohoto typu akce nepočítá)</span>';
+?>
+  </div>
+<?php } ?>
 	<span id="wizardInfoBtn"
 		title="Wizard naplní prázdná pole podle pravidel u typu příspěvku. Kliknutím na toto &#9432; se vygeneruje tato stránka i s objasněním uplatněných pravidel u jmen závodníků."
 		style="cursor:pointer; margin-top:6px;font-size:1.1em;"
@@ -537,8 +563,9 @@ while ($zaznam=mysqli_fetch_assoc($vysledek_all))
 
 	if ($g_enable_race_transport)
 	{
-		$trans=$zaznam['transport']==1?"&#x2714;":"&nbsp;";
-		$row[] = "<span data-col='transport' data-init='0' data-fill='".(($zaznam['transport']==1)?"1":"0")."'>".$trans."</span>";
+		$in_car = array_key_exists((int)$zaznam['u_id'], $car_amounts);
+		$trans=($zaznam['transport']==1 || $in_car)?"&#x2714;":"&nbsp;";
+		$row[] = "<span data-col='transport' data-init='0' data-fill='".(($zaznam['transport']==1 || $in_car)?"1":"0")."'>".$trans."</span>";
 	}
 	if ($g_enable_race_accommodation)
 	{
@@ -554,6 +581,9 @@ while ($zaznam=mysqli_fetch_assoc($vysledek_all))
 		'data-transport' => $zaznam['transport']??0,
 		'data-accommodation' => $zaznam['ubytovani']??0,
 		'data-as' => '0' ]; // participant
+	if ( array_key_exists((int)$zaznam['u_id'], $car_amounts) ) {
+		$attrs['data-car-transport'] = $car_amounts[(int)$zaznam['u_id']]; // amount from cars, see fillCarTransport()
+	}
 
 	// financial wizard attributes
 	if ( isset ( $regFees ) && $regFees['fee'] ) {
