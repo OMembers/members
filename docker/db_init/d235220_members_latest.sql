@@ -1164,7 +1164,11 @@ CREATE TABLE `tst_zavod` (
   `kapacita` smallint(6) DEFAULT NULL,
   `prihlasenych` smallint(6) NOT NULL DEFAULT 0,
   `cancelled` tinyint(1) NOT NULL DEFAULT 0,
-  `entry_start` datetime DEFAULT NULL
+  `entry_start` datetime DEFAULT NULL,
+  `oris_level` smallint(6) DEFAULT NULL,
+  `oris_region` varchar(64) DEFAULT NULL,
+  `oris_version` varchar(32) DEFAULT NULL,
+  `visibility` tinyint(4) NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci COMMENT='tabulka popisu zavodu';
 
 --

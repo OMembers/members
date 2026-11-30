@@ -98,6 +98,15 @@ $g_enable_race_accommodation = true;
 $g_race_accommodation_default = 1;
 $g_enable_race_capacity = true;
 
+// Automaticka synchronizace zavodu z ORIS (vypnuto = puvodni chovani)
+$g_oris_auto_sync = true;
+// Domaci region klubu v ORIS (napr. 'JM'); prazdne = bez regionu
+$g_oris_home_region = 'JM';
+// Kolik dni dopredu synchronizovat zavody z ORIS
+$g_oris_sync_days_ahead = 365;
+// Casovy limit jednoho behu synchronizace v sekundach
+$g_oris_sync_time_budget = 120;
+
 // Externi informacni system - podporovane hodnoty 'OrisCZConnector' a ''
 $members_autotest_suite = $_SERVER['HTTP_X_MEMBERS_AUTOTEST_SUITE'] ?? '';
 if ($members_autotest_suite === 'no-oris') {

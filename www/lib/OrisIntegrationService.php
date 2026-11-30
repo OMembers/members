@@ -215,12 +215,16 @@ class OrisIntegrationService {
         return $this->makeRequest('getEvent', ['id' => $eventId]);
     }
 
-    public function getEventList($fromDate, $toDate, $all = 1) {
-        return $this->makeRequest('getEventList', [
+    public function getEventList($fromDate, $toDate, $all = 1, $sport = null) {
+        $params = [
             'all' => $all,
             'datefrom' => $fromDate,
             'dateto' => $toDate
-        ]);
+        ];
+        if ($sport !== null) {
+            $params['sport'] = $sport;
+        }
+        return $this->makeRequest('getEventList', $params);
     }
 
     public function getRegistration($sport, $year) {

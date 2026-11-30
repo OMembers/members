@@ -6,6 +6,7 @@ if (!isset($g_external_is_connector))
 }
 
 require_once __DIR__ . '/lib/OrisIntegrationService.php';
+require_once __DIR__ . '/lib/race_visibility.php';
 
 class RacePayement {
     public int $raceId;
@@ -107,10 +108,12 @@ class OrisCZConnector implements ConnectorInterface {
 	private function mapLevelToZebricek2($levelId, $disciplineId = null) {
 		$map = [
 			1  => 17, // MCR
+			2  => 1,  // ZA
 			3  => 6,  // ZB
 			4  => 8,  // OZ
 			7  => 33, // CPS
 			8  => 1,  // CP
+			9  => 1,  // CLK
 			11 => 24,  // OM
 			17 => 17   // VET
 		];
@@ -213,6 +216,8 @@ class OrisCZConnector implements ConnectorInterface {
 				'startovne' => $classFees,
 				'cancelled' => (!empty($raceData['Cancelled']) || !empty($raceData['Canceled']) || !empty($raceData['cancelled']) || !empty($raceData['canceled'])) ? 1 : 0,
 				'entry_start' => !empty($raceData['EntryStart']) ? $raceData['EntryStart'] : null,
+				'oris_level' => isset($raceData['Level']['ID']) ? (int)$raceData['Level']['ID'] : null,
+				'oris_region' => OrisRegionString($raceData),
 			]);
 		} catch (OrisException $e) {
 			return null;
@@ -234,6 +239,27 @@ class OrisCZConnector implements ConnectorInterface {
 				$rows[] = $row;
 			}
 			return $rows;
+		} catch (OrisException $e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Importable ORIS events (sport OB, filtered by IsOrisEventImportable) in the date range.
+	 * @return array|null list of ['id' => string, 'version' => string]; null on ORIS error
+	 */
+	public function getImportableRaces(string $from, string $to): ?array {
+		try {
+			$events = $this->service->getEventList($from, $to, 0, 1);
+			$result = [];
+			foreach ($events as $event) {
+				if (!is_array($event) || !isset($event['ID']) || !IsOrisEventImportable($event)) continue;
+				$result[] = [
+					'id' => (string)$event['ID'],
+					'version' => isset($event['Version']) ? (string)$event['Version'] : '',
+				];
+			}
+			return $result;
 		} catch (OrisException $e) {
 			return null;
 		}
