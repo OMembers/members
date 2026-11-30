@@ -12,3 +12,10 @@ The check uses `require_once` to load the dependency-free runtime helper from
 `www/lib/oris_entry_lookup.php` without bootstrapping the legacy application. It verifies confirmed presence and absence, lookup
 failures, associative entry lists, and malformed responses that must preserve
 the local registration.
+
+```sh
+php tests/php/race-visibility.php
+```
+
+Covers the dependency-free race visibility and ORIS import rules in
+`www/lib/race_visibility.php`.
