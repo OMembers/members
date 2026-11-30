@@ -94,6 +94,8 @@ function DrawMenuGroupHeader($name)
 		DrawMenuItem('Nastavení zákl.údajů',_USER_GROUP_ID_,3);
 		if ($g_enable_mailinfo)
 			DrawMenuItem('Upozorňování',_USER_GROUP_ID_,4);
+		if (!empty($g_oris_auto_sync))
+			DrawMenuItem('Moje závody',_USER_GROUP_ID_,5);
 	}
 	if(IsLoggedRegistrator())
 	{

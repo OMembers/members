@@ -123,3 +123,21 @@ function RaceInsertDefaults($visible, $multiDay, $transportDefault, $accommodati
         'ubytovani' => ($visible && $multiDay) ? (int)$accommodationDefault : 0,
     ];
 }
+
+// ORIS region codes offered in the personal race filter (code => display name).
+const ORIS_REGION_NAMES = [
+    'Č' => 'Čechy',
+    'ČR' => 'ČR',
+    'HA' => 'Hanácká',
+    'JČ' => 'Jihočeská',
+    'JE' => 'Ještědská',
+    'JM' => 'Jihomoravská',
+    'M' => 'Morava',
+    'MSK' => 'MS kraj',
+    'P' => 'Pražská',
+    'StČ' => 'Středočeská',
+    'VA' => 'Valašská',
+    'VČ' => 'Východočeská',
+    'VY' => 'Vysočina',
+    'ZČ' => 'Západočeská',
+];

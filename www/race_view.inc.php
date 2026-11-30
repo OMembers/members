@@ -27,6 +27,30 @@ function LoadRaceIdsWithEntries(array $raceIds): array
 	return $result;
 }
 
+// Personal race filter of a user as a visibility profile; null when the user has none (use the club profile).
+function LoadUserVisibilityProfile(int $userId): ?array
+{
+	$stmt = db_prepare('SELECT regions, zb, hide_mask FROM '.TBL_RACE_FILTER.' WHERE id_user = ? LIMIT 1');
+	if ($stmt === false)
+		return null;
+	$rows = db_select($stmt, 'i', [$userId]);
+	if (!$rows)
+		return null;
+
+	$regions = [];
+	foreach (explode(',', (string)$rows[0]['regions']) as $region)
+	{
+		$region = trim($region);
+		if ($region !== '')
+			$regions[] = $region;
+	}
+	return [
+		'regions' => $regions,
+		'zb' => (int)$rows[0]['zb'],
+		'hide' => (int)$rows[0]['hide_mask'],
+	];
+}
+
 // Visibility profile for the default view. Phase 1: the club profile for everyone.
 function CurrentVisibilityProfile(?int $userId): array
 {
