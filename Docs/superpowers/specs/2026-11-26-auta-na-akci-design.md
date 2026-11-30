@@ -193,3 +193,11 @@ Rozhodl uživatel (návrh schválen).
 - **API:** `cars` vrací `depart_place`, `depart_time` (ISO `YYYY-MM-DDTHH:MM` místního času nebo null)
   a u lidí `note`; `car_add`/`car_edit` přijímají `depart_place`, `depart_time`; `enrol` přijímá `note`;
   nový `POST /race/{id}/car/{car_id}/person/{person_id}` mění `note`.
+
+## Změna 2026-11-30: vzhled stránky Auta, mobil
+
+Schválil uživatel podle náhledu. Stránka `race_cars.php` místo tabulky ukazuje karty aut (na telefonu pod sebou,
+na počítači v mřížce), má `meta viewport` a vlastní `race_cars.css.php` s barvami z profilu klubu (`$g_colors`).
+Hlavní akce „Zapsat se“ (s poznámkou) je vidět hned a skrývá se tomu, kdo už v některém autě je;
+„Zapsat někoho jiného“, „Upravit auto, km“, úprava poznámky (✎) a „Vypsat auto“ jsou v rozbalovacích `<details>`.
+Logika, oprávnění a akce v `race_cars_exc.php` se nemění. Zbytek aplikace beze změny.

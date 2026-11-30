@@ -21,13 +21,28 @@ const {
 // Per-event cars (transport type 4). Tasks 4 and 6 extend this serial flow via `state`.
 const state = {};
 
+// Car forms live in collapsed <details>; open them all so tests can fill the forms.
+const openDetails = () => document.addEventListener('DOMContentLoaded', () => {
+  document.querySelectorAll('details').forEach((d) => { d.open = true; });
+});
+
+async function openContext(browser) {
+  const context = await browser.newContext();
+  await context.addInitScript(openDetails);
+  return context;
+}
+
+test.beforeEach(async ({ context }) => {
+  await context.addInitScript(openDetails);
+});
+
 async function readMemberChiefId(page, userId) {
   await page.goto(`./mng_edit.php?id=${userId}`);
   return page.locator('select[name="mng"]').inputValue();
 }
 
 const carsUrl = (raceId) => `./race_cars.php?id_zav=${raceId}`;
-const carRow = (page, driverName) => page.locator('tr.car', { hasText: driverName });
+const carRow = (page, driverName) => page.locator('div.car', { hasText: driverName });
 
 async function addCar(page, { driverName, seats, note = '', departPlace = '', departTime = '' }) {
   const form = page.locator('form#add-car');
@@ -48,7 +63,7 @@ async function readKmRate(page) {
 
 test.describe.serial('Race cars flow', () => {
   test.beforeAll(async ({ browser }) => {
-    const context = await browser.newContext();
+    const context = await openContext(browser);
     const page = await context.newPage();
     try {
       const run = createWorkflowRun('race-cars-flow');
@@ -77,7 +92,7 @@ test.describe.serial('Race cars flow', () => {
     // other member outside the small manager's group
     state.otherUser = await getCurrentUser(browser, TEST_USERS.clubAdmin);
 
-    const mngContext = await browser.newContext();
+    const mngContext = await openContext(browser);
     const mngPage = await mngContext.newPage();
     try {
       await loginAs(mngPage, 'manager');
@@ -95,7 +110,7 @@ test.describe.serial('Race cars flow', () => {
     if (!state.memberChiefChanged) {
       return;
     }
-    const context = await browser.newContext();
+    const context = await openContext(browser);
     const page = await context.newPage();
     try {
       await loginAs(page, 'manager');
@@ -142,9 +157,9 @@ test.describe.serial('Race cars flow', () => {
     await page.waitForLoadState();
 
     const finalRow = carRow(page, state.driver1);
-    await expect(finalRow.locator('td.car-driver')).toContainText(state.driver1);
-    await expect(finalRow.locator('td.car-occupancy')).toHaveText('3/4');
-    await expect(finalRow.locator('td.car-note')).toContainText('odjezd 7:00');
+    await expect(finalRow.locator('.car-driver')).toContainText(state.driver1);
+    await expect(finalRow.locator('.car-occupancy')).toHaveText('3/4');
+    await expect(finalRow.locator('.car-note')).toContainText('odjezd 7:00');
     const people = finalRow.locator('ul.car-people');
     await expect(people).toContainText(state.memberUser.surname);
     await expect(people).toContainText(state.otherUser.surname);
@@ -158,13 +173,15 @@ test.describe.serial('Race cars flow', () => {
     await addCar(page, { driverName: state.driver2, seats: 2 });
     const row = carRow(page, state.driver2);
     state.car2Id = await row.getAttribute('data-car-id');
+    await expect(row.locator('form.enrol-self')).toHaveCount(0);
 
-    await row.locator('form.enrol-self button[type="submit"]').click();
-    await page.waitForLoadState();
-
-    await expect(page.locator('#cars-msg')).toHaveAttribute('data-msg', 'err_dup');
-    await expect(carRow(page, state.driver2).locator('td.car-occupancy')).toHaveText('0/2');
-    await expect(carRow(page, state.driver1).locator('td.car-occupancy')).toHaveText('3/4');
+    const res = await postFormInSession(page, './race_cars_exc.php', {
+      action: 'enrol', id_zav: String(state.race.id), id_car: state.car2Id, who: 'self',
+    });
+    expect(res.url).toContain('msg=err_dup');
+    await page.goto(carsUrl(state.race.id));
+    await expect(carRow(page, state.driver2).locator('.car-occupancy')).toHaveText('0/2');
+    await expect(carRow(page, state.driver1).locator('.car-occupancy')).toHaveText('3/4');
   });
 
   test('full car rejects enrol via direct POST', async ({ page }) => {
@@ -181,7 +198,7 @@ test.describe.serial('Race cars flow', () => {
     }
     await page.goto(carsUrl(state.race.id));
     const row = carRow(page, state.driver2);
-    await expect(row.locator('td.car-occupancy')).toHaveText('2/2');
+    await expect(row.locator('.car-occupancy')).toHaveText('2/2');
     await expect(row.locator('ul.car-people li')).toHaveCount(2);
     await expect(row.locator('ul.car-people')).not.toContainText('PW Ext C');
   });
@@ -213,7 +230,7 @@ test.describe.serial('Race cars flow', () => {
     const row = carRow(page, state.driver4);
     state.car4Id = await row.getAttribute('data-car-id');
     const [y, m, d] = raceDate.split('-').map(Number);
-    await expect(row.locator('td.car-depart')).toContainText(`${d}.${m}. 6:30, Brno Tesco`);
+    await expect(row.locator('.car-depart')).toContainText(`${d}.${m}. 6:30, Brno Tesco`);
 
     const edit = row.locator('form.edit-car');
     await expect(edit.locator('input[name="depart_place"]')).toHaveValue('Brno Tesco');
@@ -223,14 +240,14 @@ test.describe.serial('Race cars flow', () => {
     await edit.locator('button[type="submit"]').click();
     await page.waitForLoadState();
     await expect(page.locator('#cars-msg')).toHaveAttribute('data-msg', 'ok_edit_car');
-    await expect(carRow(page, state.driver4).locator('td.car-depart')).toContainText('18:00, Brno Lesná');
+    await expect(carRow(page, state.driver4).locator('.car-depart')).toContainText('18:00, Brno Lesná');
 
     await postFormInSession(page, './race_cars_exc.php', {
       action: 'edit_car', id_zav: String(state.race.id), id_car: state.car4Id, seats: '3',
       depart_place: 'X', depart_date: raceDate, depart_time: '25:99',
     });
     await page.goto(carsUrl(state.race.id));
-    await expect(carRow(page, state.driver4).locator('td.car-depart')).toContainText('18:00, Brno Lesná');
+    await expect(carRow(page, state.driver4).locator('.car-depart')).toContainText('18:00, Brno Lesná');
   });
 
   test('enrol note is shown; only allowed people change it', async ({ page, browser }) => {
@@ -242,10 +259,10 @@ test.describe.serial('Race cars flow', () => {
     await row.locator('form.enrol-ext button[type="submit"]').click();
     await page.waitForLoadState();
     const person = carRow(page, state.driver4).locator('ul.car-people li', { hasText: 'PW Pozdě' });
-    await expect(person.locator('i.person-note')).toHaveText('potřebuji jet o 5 minut později');
+    await expect(person.locator('.person-note')).toHaveText('potřebuji jet o 5 minut později');
     const personId = await person.getAttribute('data-person-id');
 
-    const smContext = await browser.newContext();
+    const smContext = await openContext(browser);
     const smPage = await smContext.newPage();
     try {
       await loginAs(smPage, 'smallManager');
@@ -256,7 +273,7 @@ test.describe.serial('Race cars flow', () => {
         action: 'set_person_note', id_zav: String(state.race.id), id_person: personId, note: 'hack',
       });
       await smPage.goto(carsUrl(state.race.id));
-      await expect(smPerson.locator('i.person-note')).toHaveText('potřebuji jet o 5 minut později');
+      await expect(smPerson.locator('.person-note')).toHaveText('potřebuji jet o 5 minut později');
     } finally {
       await smContext.close();
     }
@@ -267,7 +284,28 @@ test.describe.serial('Race cars flow', () => {
     await form.locator('button[type="submit"]').click();
     await page.waitForLoadState();
     await expect(page.locator('#cars-msg')).toHaveAttribute('data-msg', 'ok_person_note');
-    await expect(person.locator('i.person-note')).toHaveText('o 10 minut později');
+    await expect(person.locator('.person-note')).toHaveText('o 10 minut později');
+  });
+
+  test('cars page is a collapsed card layout usable on a phone', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 800 } });
+    const phone = await context.newPage();
+    try {
+      await loginAs(phone, 'registrar');
+      await phone.goto(carsUrl(state.race.id));
+      await expect(phone.locator('meta[name="viewport"]')).toHaveCount(1);
+      const row = carRow(phone, state.driver4);
+      await expect(row.locator('form.enrol-self button[type="submit"]')).toBeVisible();
+      await expect(row.locator('form.enrol-ext')).toBeHidden();
+      await expect(phone.locator('form#add-car')).toBeHidden();
+      const scrollWidth = await phone.evaluate(() => document.documentElement.scrollWidth);
+      expect(scrollWidth).toBeLessThanOrEqual(390);
+
+      await phone.locator('details.add-car > summary').click();
+      await expect(phone.locator('form#add-car input[name="depart_place"]')).toBeVisible();
+    } finally {
+      await context.close();
+    }
   });
 
   test('closed registration is read-only for member', async ({ page, browser }) => {
@@ -285,7 +323,7 @@ test.describe.serial('Race cars flow', () => {
     await page.goto(carsUrl(state.closedRace.id));
     await expect(carRow(page, driver)).toHaveCount(0);
 
-    const regContext = await browser.newContext();
+    const regContext = await openContext(browser);
     const regPage = await regContext.newPage();
     try {
       await loginAs(regPage, 'registrar');
@@ -328,12 +366,12 @@ test.describe.serial('Race cars flow', () => {
     await expect(page.locator('#cars-msg')).toHaveAttribute('data-msg', 'ok_unenrol');
     await expect(own).toHaveCount(0);
     await expect(other).toHaveCount(1);
-    await expect(carRow(page, state.driver1).locator('td.car-occupancy')).toHaveText('2/4');
+    await expect(carRow(page, state.driver1).locator('.car-occupancy')).toHaveText('2/4');
   });
 
   test('car km: creator of external-driver car and registrar can set it, others cannot', async ({ page, browser }) => {
     const kmForm = (p) => carRow(p, state.driver1).locator('form.set-car-km');
-    const kmCell = (p) => carRow(p, state.driver1).locator('td.car-km');
+    const kmCell = (p) => carRow(p, state.driver1).locator('.car-km');
 
     await loginAs(page, 'manager');
     await page.goto(carsUrl(state.race.id));
@@ -342,10 +380,10 @@ test.describe.serial('Race cars flow', () => {
       action: 'set_car_km', id_zav: String(state.race.id), id_car: state.car1Id, km: '77',
     });
     await page.goto(carsUrl(state.race.id));
-    await expect(kmCell(page)).toHaveText('–');
+    await expect(kmCell(page)).toContainText('nezadány');
     await expect(page.locator('#cars-missing-km')).toBeVisible();
 
-    const mContext = await browser.newContext();
+    const mContext = await openContext(browser);
     const mPage = await mContext.newPage();
     try {
       await loginAs(mPage, 'member');
@@ -359,7 +397,7 @@ test.describe.serial('Race cars flow', () => {
       await mContext.close();
     }
 
-    const regContext = await browser.newContext();
+    const regContext = await openContext(browser);
     const regPage = await regContext.newPage();
     try {
       await loginAs(regPage, 'registrar');
@@ -373,7 +411,7 @@ test.describe.serial('Race cars flow', () => {
     }
 
     await page.goto(carsUrl(state.race.id));
-    await expect(kmCell(page)).toHaveText('55');
+    await expect(kmCell(page)).toHaveText('55 km');
   });
 
   test('set_car_km rejects non-integer and out-of-range values', async ({ page }) => {
@@ -388,7 +426,7 @@ test.describe.serial('Race cars flow', () => {
   });
 
   test('new race stores the global rate; only finance/admin change it', async ({ browser }) => {
-    const aContext = await browser.newContext();
+    const aContext = await openContext(browser);
     const aPage = await aContext.newPage();
     try {
       await loginAs(aPage, 'accountant');
@@ -398,7 +436,7 @@ test.describe.serial('Race cars flow', () => {
       await expect(rateInput).toHaveValue(globalRate);
 
       for (const role of ['member', 'registrar']) {
-        const ctx = await browser.newContext();
+        const ctx = await openContext(browser);
         const p = await ctx.newPage();
         try {
           await loginAs(p, role);
@@ -436,13 +474,13 @@ test.describe.serial('Race cars flow', () => {
 const kmState = {};
 
 test.describe.serial('Race cars km deadline', () => {
-  const kmForm = (page) => page.locator('tr.car').first().locator('form.set-car-km');
+  const kmForm = (page) => page.locator('div.car').first().locator('form.set-car-km');
 
   test.beforeAll(async ({ browser }) => {
     const run = createWorkflowRun('race-cars-km');
     kmState.memberUser = await getCurrentUser(browser, TEST_USERS.member);
     kmState.managerUser = await getCurrentUser(browser, TEST_USERS.manager);
-    const context = await browser.newContext();
+    const context = await openContext(browser);
     const page = await context.newPage();
     try {
       await loginAs(page, 'registrar');
@@ -480,22 +518,22 @@ test.describe.serial('Race cars km deadline', () => {
   test('after 7 days driver and registrar cannot, finance and leader can', async ({ browser }) => {
     const raceId = String(kmState.old.id);
     for (const role of ['member', 'registrar']) {
-      const ctx = await browser.newContext();
+      const ctx = await openContext(browser);
       const p = await ctx.newPage();
       try {
         await loginAs(p, role);
         await p.goto(carsUrl(raceId));
         await expect(kmForm(p)).toHaveCount(0);
-        const carId = await p.locator('tr.car').first().getAttribute('data-car-id');
+        const carId = await p.locator('div.car').first().getAttribute('data-car-id');
         await postFormInSession(p, './race_cars_exc.php', { action: 'set_car_km', id_zav: raceId, id_car: carId, km: '99' });
         await p.goto(carsUrl(raceId));
-        await expect(p.locator('tr.car').first().locator('td.car-km')).toHaveText('–');
+        await expect(p.locator('div.car').first().locator('.car-km')).toContainText('nezadány');
       } finally {
         await ctx.close();
       }
     }
     for (const [role, km] of [['accountant', '150'], ['manager', '160']]) {
-      const ctx = await browser.newContext();
+      const ctx = await openContext(browser);
       const p = await ctx.newPage();
       try {
         await loginAs(p, role);
@@ -578,7 +616,7 @@ test.describe.serial('Race cars finance prefill', () => {
     finState.managerName = sortName(finState.managerUser);
     finState.smallName = sortName(finState.smallUser);
 
-    const context = await browser.newContext();
+    const context = await openContext(browser);
     const page = await context.newPage();
     try {
       await loginAs(page, 'registrar');
@@ -596,7 +634,7 @@ test.describe.serial('Race cars finance prefill', () => {
     const raceId = String(finState.race.id);
 
     // member: registers, drives own car
-    const mContext = await browser.newContext();
+    const mContext = await openContext(browser);
     const mPage = await mContext.newPage();
     try {
       await loginAs(mPage, 'member');
@@ -609,13 +647,13 @@ test.describe.serial('Race cars finance prefill', () => {
         action: 'add_car', id_zav: raceId, id_driver: 'self', seats: '4',
       });
       await mPage.goto(`./race_cars.php?id_zav=${raceId}`);
-      finState.carId = await mPage.locator('tr.car').first().getAttribute('data-car-id');
+      finState.carId = await mPage.locator('div.car').first().getAttribute('data-car-id');
     } finally {
       await mContext.close();
     }
 
     // manager: registers, enrols self + one external
-    const gContext = await browser.newContext();
+    const gContext = await openContext(browser);
     const gPage = await gContext.newPage();
     try {
       await loginAs(gPage, 'manager');
@@ -634,7 +672,7 @@ test.describe.serial('Race cars finance prefill', () => {
     }
 
     // small manager: NOT registered, only in the car
-    const sContext = await browser.newContext();
+    const sContext = await openContext(browser);
     const sPage = await sContext.newPage();
     try {
       await loginAs(sPage, 'smallManager');
@@ -646,7 +684,7 @@ test.describe.serial('Race cars finance prefill', () => {
       await sContext.close();
     }
 
-    const aContext = await browser.newContext();
+    const aContext = await openContext(browser);
     const aPage = await aContext.newPage();
     try {
       await loginAs(aPage, 'accountant');
@@ -659,7 +697,7 @@ test.describe.serial('Race cars finance prefill', () => {
   });
 
   test.afterAll(async ({ browser }) => {
-    const context = await browser.newContext();
+    const context = await openContext(browser);
     const page = await context.newPage();
     try {
       await loginAs(page, 'accountant');
@@ -843,7 +881,7 @@ test.describe.serial('Race delete cleanup', () => {
     delState.managerUser = await getCurrentUser(browser, TEST_USERS.manager);
     delState.memberUser = await getCurrentUser(browser, TEST_USERS.member);
 
-    const context = await browser.newContext();
+    const context = await openContext(browser);
     const page = await context.newPage();
     try {
       await loginAs(page, 'registrar');
@@ -863,12 +901,12 @@ test.describe.serial('Race delete cleanup', () => {
       await row.locator('form.enrol-ext input[name="name"]').fill('PW Del Host');
       await row.locator('form.enrol-ext button[type="submit"]').click();
       await page.waitForLoadState();
-      await expect(carRow(page, delState.driver).locator('td.car-occupancy')).toHaveText('1/4');
+      await expect(carRow(page, delState.driver).locator('.car-occupancy')).toHaveText('1/4');
     } finally {
       await context.close();
     }
 
-    const accContext = await browser.newContext();
+    const accContext = await openContext(browser);
     const accPage = await accContext.newPage();
     try {
       await loginAs(accPage, 'accountant');
@@ -897,9 +935,9 @@ test.describe.serial('Race delete cleanup', () => {
     await page.goto(`./race_cars.php?id_zav=${delState.race.id}`);
     await expect(carRow(page, delState.driver)).toHaveCount(1);
 
-    const regContext = await browser.newContext();
+    const regContext = await openContext(browser);
     const regPage = await regContext.newPage();
-    const accContext = await browser.newContext();
+    const accContext = await openContext(browser);
     const accPage = await accContext.newPage();
     try {
       await loginAs(regPage, 'registrar');
@@ -924,7 +962,7 @@ test.describe.serial('Race delete cleanup', () => {
     await page.goto(`./race_edit.php?id=${delState.race.id}`);
     expect(await page.content()).not.toContain(delState.race.name);
 
-    const accContext = await browser.newContext();
+    const accContext = await openContext(browser);
     const accPage = await accContext.newPage();
     try {
       await loginAs(accPage, 'accountant');
@@ -945,7 +983,7 @@ test.describe.serial('Race cars camp prefill', () => {
     const run = createWorkflowRun('race-cars-camp');
     campState.memberUser = await getCurrentUser(browser, TEST_USERS.member);
     campState.memberName = `${campState.memberUser.surname} ${campState.memberUser.name}`;
-    const context = await browser.newContext();
+    const context = await openContext(browser);
     const page = await context.newPage();
     try {
       await loginAs(page, 'registrar');
@@ -962,7 +1000,7 @@ test.describe.serial('Race cars camp prefill', () => {
         action: 'add_car', id_zav: raceId, id_driver: String(campState.memberUser.user_id), seats: '3',
       });
       await page.goto(carsUrl(raceId));
-      const carId = await page.locator('tr.car').first().getAttribute('data-car-id');
+      const carId = await page.locator('div.car').first().getAttribute('data-car-id');
       await postFormInSession(page, './race_cars_exc.php', { action: 'set_car_km', id_zav: raceId, id_car: carId, km: '300' });
     } finally {
       await context.close();
