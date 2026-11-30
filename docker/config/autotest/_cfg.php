@@ -98,6 +98,8 @@ $g_enable_race_accommodation = true;
 $g_race_accommodation_default = 1;
 $g_enable_race_capacity = true;
 
+$g_external_is_exact_registration_deadline = true;
+
 // Externi informacni system - podporovane hodnoty 'OrisCZConnector' a ''
 $members_autotest_suite = $_SERVER['HTTP_X_MEMBERS_AUTOTEST_SUITE'] ?? '';
 if ($members_autotest_suite === 'no-race-services') {

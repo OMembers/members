@@ -42,17 +42,17 @@ module.exports = defineConfig({
   },
   projects: [
     {
-      name: 'member-7203-setup',
-      testMatch: '**/member-7203.setup.js',
+      name: 'member-ensure-setup',
+      testMatch: '**/member-ensure.setup.js',
     },
     {
       name: 'chromium',
       ...(noRaceServicesSuite ? { testMatch: '**/no-race-services.spec.js' } : {}),
       testIgnore: [
         ...testIgnore,
-        '**/member-7203.setup.js',
+        '**/member-ensure.setup.js',
       ],
-      dependencies: ['member-7203-setup'],
+      dependencies: ['member-ensure-setup'],
       use: {
         ...devices['Desktop Chrome'],
       },

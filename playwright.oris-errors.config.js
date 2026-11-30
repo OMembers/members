@@ -6,7 +6,7 @@ const projects = baseConfig.projects
   .map((project) => ({
     ...project,
     dependencies: [],
-    testIgnore: '**/member-7203.setup.js',
+    testIgnore: '**/member-ensure.setup.js',
   }));
 
 module.exports = defineConfig({

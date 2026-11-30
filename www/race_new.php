@@ -203,7 +203,7 @@ if ($g_enable_race_transport)
 		<input type="radio" name="transport" value="1" id="radio_ff1" <?if ($race_transport_default==1) echo "checked=\"checked\"";?>><label for="radio_ff1">Společná doprava s výběrem účasti</label><br>
 		<input type="radio" name="transport" value="2" id="radio_ff2" <?if ($race_transport_default==2) echo "checked=\"checked\"";?>><label for="radio_ff2">Automatická společná doprava</label><br>
 		<input type="radio" name="transport" value="3" id="radio_ff3" <?if ($race_transport_default==3) echo "checked=\"checked\"";?>><label for="radio_ff3">Sdílená doprava</label>
-		<? echo RenderServiceDeadlineInput('transport', ['prihlasky1' => $raceInfo->prihlasky ?? 0]); ?>
+		<? echo RenderServiceDeadlineInput('transport', ['prihlasky1' => RegistrationDeadline($raceInfo->prihlasky ?? 0)]); ?>
 	</TD>
 </TR>
 <?
@@ -218,7 +218,7 @@ if ($g_enable_race_accommodation)
 		<input type="radio" name="accommodation" value="0" id="radio_acc0" <?if ($race_accommodation_default==0) echo "checked=\"checked\"";?>><label for="radio_acc0">Bez společného ubytování</label><br>
 		<input type="radio" name="accommodation" value="1" id="radio_acc1" <?if ($race_accommodation_default==1) echo "checked=\"checked\"";?>><label for="radio_acc1">Společné ubytování s výběrem účasti</label><br>
 		<input type="radio" name="accommodation" value="2" id="radio_acc2" <?if ($race_accommodation_default==2) echo "checked=\"checked\"";?>><label for="radio_acc2">Automatické společné ubytování</label>
-		<? echo RenderServiceDeadlineInput('accommodation', ['prihlasky1' => $raceInfo->prihlasky ?? 0]); ?>
+		<? echo RenderServiceDeadlineInput('accommodation', ['prihlasky1' => RegistrationDeadline($raceInfo->prihlasky ?? 0)]); ?>
 	</TD>
 </TR>
 <?
@@ -262,27 +262,27 @@ if($type == 1)
 <TR>
 	<TD width="130" align="right">1. datum přihlášek</TD>
 	<TD width="5"></TD>
-	<? echo generateDeadlineField(null,"prihlasky1",$raceInfo->prihlasky ?? 0,0); ?>
+	<? echo generateDeadlineField(null,"prihlasky1",RegistrationDeadline($raceInfo->prihlasky ?? 0),0); ?>
 </TR>
 <TR>
 	<TD width="130" align="right">2. datum přihlášek</TD>
 	<TD width="5"></TD>
-	<? echo generateDeadlineField(null,"prihlasky2",$raceInfo->prihlasky1 ?? 0,0); ?>
+	<? echo generateDeadlineField(null,"prihlasky2",RegistrationDeadline($raceInfo->prihlasky1 ?? 0),0); ?>
 </TR>
 <TR>
 	<TD width="130" align="right">3. datum přihlášek</TD>
 	<TD width="5"></TD>
-	<? echo generateDeadlineField(null,"prihlasky3",$raceInfo->prihlasky2 ?? 0,0); ?>
+	<? echo generateDeadlineField(null,"prihlasky3",RegistrationDeadline($raceInfo->prihlasky2 ?? 0),0); ?>
 </TR>
 <TR>
 	<TD width="130" align="right">4. datum přihlášek</TD>
 	<TD width="5"></TD>
-	<? echo generateDeadlineField(null,"prihlasky4",$raceInfo->prihlasky3 ?? 0,0); ?>
+	<? echo generateDeadlineField(null,"prihlasky4",RegistrationDeadline($raceInfo->prihlasky3 ?? 0),0); ?>
 </TR>
 <TR>
 	<TD width="130" align="right">5. datum přihlášek</TD>
 	<TD width="5"></TD>
-	<? echo generateDeadlineField(null,"prihlasky5",$raceInfo->prihlasky4 ?? 0,0); ?>
+	<? echo generateDeadlineField(null,"prihlasky5",RegistrationDeadline($raceInfo->prihlasky4 ?? 0),0); ?>
 </TR>
 <TR>
 	<TD width="130" align="right">Otevření přihlášek</TD>

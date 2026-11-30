@@ -98,6 +98,8 @@ $g_enable_race_accommodation = true;
 $g_race_accommodation_default = 1;
 $g_enable_race_capacity = true;
 
+$g_external_is_exact_registration_deadline = true;
+
 // Externi informacni system - podporovane hodnoty 'OrisCZConnector' a ''
 $g_external_is_connector = 'OrisCZConnector';
 // Identifikator oddilu v informacnim systemu

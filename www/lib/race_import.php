@@ -18,10 +18,10 @@ function createRaceUpdateMap(RaceDTO $raceInfo, array $raceRow, array $raceTypes
 	$vicedenni = ($raceInfo->vicedenni == 1) ? 1 : 0;
 	$datum2 = $vicedenni ? (int)$raceInfo->datum2 : 0;
 	$etap = $vicedenni ? max((int)$raceInfo->etap, 1) : 1;
-	// Keep exact ORIS instants and leave locally defined terms 4/5 unchanged.
-	$prihlasky1 = !empty($raceInfo->prihlasky) ? (int)$raceInfo->prihlasky : 0;
-	$prihlasky2 = !empty($raceInfo->prihlasky1) ? (int)$raceInfo->prihlasky1 : 0;
-	$prihlasky3 = !empty($raceInfo->prihlasky2) ? (int)$raceInfo->prihlasky2 : 0;
+	// Apply the external deadline policy and leave locally defined terms 4/5 unchanged.
+	$prihlasky1 = RegistrationDeadline($raceInfo->prihlasky ?? 0);
+	$prihlasky2 = RegistrationDeadline($raceInfo->prihlasky1 ?? 0);
+	$prihlasky3 = RegistrationDeadline($raceInfo->prihlasky2 ?? 0);
 	$prihlasky4 = RaceDeadlineTimestamp($raceRow['prihlasky4']);
 	$prihlasky5 = RaceDeadlineTimestamp($raceRow['prihlasky5']);
 

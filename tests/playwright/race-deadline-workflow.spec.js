@@ -4,8 +4,8 @@ const path = require('node:path');
 const { loginAs, postFormInSession, readFormState } = require('./helpers/browser');
 const { login } = require('./components/login');
 
-const RACE_ID = 24010;
-const RACE_NAME = `PW deadline workflow ${RACE_ID}`;
+let raceId;
+const RACE_NAME = 'PW deadline workflow';
 const ROLE_ROUTES = {
   member: './index.php?id=200&subid=2',
   smallManager: './index.php?id=600&subid=2',
@@ -100,7 +100,7 @@ async function expectMemberActions(rows, expected = []) {
 }
 
 async function managedDialog(page, groupId, member, requireMember) {
-  await page.goto(`./race_regs_1.php?gr_id=${groupId}&id=${RACE_ID}&show_ed=1`);
+  await page.goto(`./race_regs_1.php?gr_id=${groupId}&id=${raceId}&show_ed=1`);
   const select = page.locator('select[name=user_id]');
   const option = select.locator(`option[value="${member}"]`);
   if (requireMember) await expect(option).toHaveCount(1);
@@ -111,7 +111,7 @@ async function managedDialog(page, groupId, member, requireMember) {
 }
 
 async function expectDialogFields(roles, member, expected) {
-  await roles.member.page.goto(`./us_race_regon.php?id_zav=${RACE_ID}&id_us=${member}`);
+  await roles.member.page.goto(`./us_race_regon.php?id_zav=${raceId}&id_us=${member}`);
   const requireMember = expected.dialog !== false;
   const dialogs = {
     member: roles.member.page,
@@ -176,13 +176,14 @@ test.describe('complete local race deadline workflow', () => {
       expect(result.status, result.text).toBe(200);
       const state = fixture('claim_created');
       expect(state.race).toBeTruthy();
+      raceId = state.id;
       expect(state.race.ext_id || null).toBeNull();
     });
 
     const state = fixture();
-    await page.goto(`./us_race_regon.php?id_zav=${RACE_ID}&id_us=${state.member}`);
+    await page.goto(`./us_race_regon.php?id_zav=${raceId}&id_us=${state.member}`);
     let result = await postFormInSession(page, './us_race_regon_exc.php', {
-      id_zav: RACE_ID, id_us: state.member, novy: 1, kat: 'H35', sedadel: 2, ubytovani: 1,
+      id_zav: raceId, id_us: state.member, novy: 1, kat: 'H35', sedadel: 2, ubytovani: 1,
     });
     expect(result.status, result.text).toBe(200);
 
@@ -236,9 +237,9 @@ test.describe('complete local race deadline workflow', () => {
       fixture('patch', { prihlasky: 2, prihlasky2: second });
       rows = await refreshRows(roles);
       await expectRegistrationDisplay(rows, { date: czDate(second - 86400), exact: cz(second), transport: 'closed', accommodation: 'closed' });
-      await roles.member.page.goto(`./us_race_regon.php?id_zav=${RACE_ID}&id_us=${state.member}`);
+      await roles.member.page.goto(`./us_race_regon.php?id_zav=${raceId}&id_us=${state.member}`);
       await expect(roles.member.page.locator('input[name=kat]')).toBeDisabled();
-      await roles.smallManager.page.goto(`./race_regs_1.php?gr_id=600&id=${RACE_ID}&show_ed=1`);
+      await roles.smallManager.page.goto(`./race_regs_1.php?gr_id=600&id=${raceId}&show_ed=1`);
       await expect(roles.smallManager.page.locator(`select[name=user_id] option[value="${state.member}"]`)).toHaveCount(0);
 
       const secondServiceDeadline = now() + 600;
@@ -287,7 +288,7 @@ test.describe('complete local race deadline workflow', () => {
 
       fixture('patch', { ext_id: 8971 });
       fixture('patch_entry', { sync_status: 'SYNCED' });
-      result = await postFormInSession(roles.smallManager.page, `./race_regs_1_exc.php?gr_id=600&id=${RACE_ID}&show_ed=1`, {
+      result = await postFormInSession(roles.smallManager.page, `./race_regs_1_exc.php?gr_id=600&id=${raceId}&show_ed=1`, {
         user_id: state.member, kateg: 'ignored-after-deadline', sedadel: 4,
       });
       expect(result.status, result.text).toBe(200);

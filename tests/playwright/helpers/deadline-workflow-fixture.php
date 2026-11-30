@@ -8,8 +8,8 @@ db_Connect();
 if (!preg_match('/dev|test/i', $g_dbname)) throw new RuntimeException('A development/test database is required');
 
 $input = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR);
-$id = 24010;
-$name = 'PW deadline workflow 24010';
+$id = 0;
+$name = 'PW deadline workflow';
 $action = $input['action'] ?? 'read';
 
 function workflowAccountId(string $login): int
@@ -21,39 +21,34 @@ function workflowAccountId(string $login): int
     return (int)$row['id_users'];
 }
 
-function workflowCleanup(int $id, string $name): void
+function workflowCleanup(string $name): void
 {
     global $db_conn;
     $escapedName = $db_conn->real_escape_string($name);
-    $ids = [$id];
+    $ids = [];
     $result = $db_conn->query("SELECT id FROM ".TBL_RACE." WHERE nazev='$escapedName'");
     while ($row = $result->fetch_assoc()) $ids[] = (int)$row['id'];
     $ids = array_values(array_unique($ids));
+    if (!$ids) return;
     $idList = implode(',', $ids);
     $db_conn->query('DELETE FROM '.TBL_ZAVXUS.' WHERE id_zavod IN ('.$idList.')');
     $db_conn->query("DELETE FROM ".TBL_RACE." WHERE id IN ($idList) OR nazev='$escapedName'");
 }
 
-$owned = $db_conn->query('SELECT nazev FROM '.TBL_RACE.' WHERE id='.$id)->fetch_assoc();
-if ($owned && $owned['nazev'] !== $name) throw new RuntimeException('Reserved race ID 24010 belongs to another race');
+$escapedName = $db_conn->real_escape_string($name);
+$owned = $db_conn->query("SELECT id FROM ".TBL_RACE." WHERE nazev='$escapedName' ORDER BY id DESC LIMIT 1")->fetch_assoc();
+$id = (int)($owned['id'] ?? 0);
 
 if ($action === 'cleanup') {
-    workflowCleanup($id, $name);
+    workflowCleanup($name);
+    $id = 0;
 } elseif ($action === 'prepare') {
-    workflowCleanup($id, $name);
+    workflowCleanup($name);
+    $id = 0;
 } elseif ($action === 'claim_created') {
-    $escapedName = $db_conn->real_escape_string($name);
-    $created = $db_conn->query("SELECT id FROM ".TBL_RACE." WHERE nazev='$escapedName' ORDER BY id DESC LIMIT 1")->fetch_assoc();
-    if (!$created) throw new RuntimeException('The registrar-created workflow race was not found');
-    $createdId = (int)$created['id'];
-    if ($createdId !== $id) {
-        $db_conn->query('DELETE FROM '.TBL_ZAVXUS.' WHERE id_zavod='.$id);
-        $db_conn->query('DELETE FROM '.TBL_RACE.' WHERE id='.$id);
-        if (!$db_conn->query('UPDATE '.TBL_RACE.' SET id='.$id.' WHERE id='.$createdId)) {
-            throw new RuntimeException('Could not assign the reserved workflow race ID');
-        }
-    }
+    if (!$id) throw new RuntimeException('The registrar-created workflow race was not found');
 } elseif ($action === 'patch') {
+    if (!$id) throw new RuntimeException('The workflow race was not found');
     $allowed = ['prihlasky', 'prihlasky1', 'prihlasky2', 'prihlasky3', 'prihlasky4', 'prihlasky5',
         'transport_do', 'ubytovani_do', 'transport', 'ubytovani', 'ext_id'];
     foreach (($input['fields'] ?? []) as $field => $value) {
@@ -64,6 +59,7 @@ if ($action === 'cleanup') {
         }
     }
 } elseif ($action === 'patch_entry') {
+    if (!$id) throw new RuntimeException('The workflow race was not found');
     $member = workflowAccountId('tnov_5');
     $allowed = ['sync_status'];
     foreach (($input['fields'] ?? []) as $field => $value) {
