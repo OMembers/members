@@ -7,6 +7,8 @@ require_once __DIR__ . '/lib/race_visibility.php';
 // Set [raceId => true] of the given races that have at least one club entry.
 function LoadRaceIdsWithEntries(array $raceIds): array
 {
+	// per-request cache keyed by the normalised id list (the cron filters once per subscriber)
+	static $cache = [];
 	$ids = [];
 	foreach ($raceIds as $raceId)
 	{
@@ -16,6 +18,10 @@ function LoadRaceIdsWithEntries(array $raceIds): array
 	}
 	if (!$ids)
 		return [];
+	ksort($ids);
+	$cacheKey = implode(',', $ids);
+	if (isset($cache[$cacheKey]))
+		return $cache[$cacheKey];
 
 	$result = [];
 	$vysledek = query_db('SELECT DISTINCT id_zavod FROM '.TBL_ZAVXUS.' WHERE id_zavod IN ('.implode(',', $ids).')');
@@ -24,6 +30,7 @@ function LoadRaceIdsWithEntries(array $raceIds): array
 		while ($zaznam = mysqli_fetch_assoc($vysledek))
 			$result[(int)$zaznam['id_zavod']] = true;
 	}
+	$cache[$cacheKey] = $result;
 	return $result;
 }
 
@@ -51,11 +58,19 @@ function LoadUserVisibilityProfile(int $userId): ?array
 	];
 }
 
-// Visibility profile for the default view. Phase 1: the club profile for everyone.
+// Visibility profile for the default view: the user's personal filter, else the club profile.
+// No user (login-less endpoints, user id 0) always gets the club profile. Cached per request.
 function CurrentVisibilityProfile(?int $userId): array
 {
 	global $g_oris_home_region;
-	return ClubVisibilityProfile($g_oris_home_region ?? '');
+	static $cache = [];
+	$key = ($userId !== null && $userId > 0) ? $userId : 0;
+	if (!isset($cache[$key]))
+	{
+		$profile = $key > 0 ? LoadUserVisibilityProfile($key) : null;
+		$cache[$key] = $profile ?? ClubVisibilityProfile($g_oris_home_region ?? '');
+	}
+	return $cache[$key];
 }
 
 // Keeps only rows in the default view; untouched when the ORIS auto sync is off.
