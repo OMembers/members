@@ -99,7 +99,10 @@ $g_race_accommodation_default = 1;
 $g_enable_race_capacity = true;
 
 // Automaticka synchronizace zavodu z ORIS (vypnuto = puvodni chovani)
-$g_oris_auto_sync = true;
+// Autotest only: MEMBERS_ORIS_AUTO_SYNC=0 turns it off for the stack; the per-request
+// header X-Members-Autotest-Oris-Sync: 0 turns it off for one Playwright test (feature-off checks).
+$g_oris_auto_sync = getenv('MEMBERS_ORIS_AUTO_SYNC') !== '0'
+    && ($_SERVER['HTTP_X_MEMBERS_AUTOTEST_ORIS_SYNC'] ?? '') !== '0';
 // Domaci region klubu v ORIS (napr. 'JM'); prazdne = bez regionu
 $g_oris_home_region = 'JM';
 // Kolik dni dopredu synchronizovat zavody z ORIS

@@ -4,6 +4,7 @@ require_once('./rss_generator.inc.php');
 require_once('./connect.inc.php');
 require_once('./cfg/_globals.php');
 require_once('./common.inc.php');
+require_once('./race_view.inc.php');
 
 $curr_xml_datetime = date('r');
 $curr_xml_date = date('r',mktime(0,0,0,date('m'),date('d'),date('Y')));
@@ -28,12 +29,13 @@ if(db_Connect(true))
 
 	$curr_date = GetCurrentDate();
 
-	@$vysledek=query_db("SELECT id,datum,datum2,nazev,typ,ranking,odkaz,prihlasky, prihlasky1,prihlasky2,prihlasky3,prihlasky4,prihlasky5, vicedenni,misto,oddil, vedouci,cancelled FROM ".TBL_RACE." WHERE datum >= ".$curr_date." AND datum <= ".IncDate($curr_date,GC_SHOW_RACE_DAYS)." ORDER BY datum, datum2, id");
-	if (mysqli_num_rows($vysledek) > 0)
+	@$vysledek=query_db("SELECT id,datum,datum2,nazev,typ,ranking,odkaz,prihlasky, prihlasky1,prihlasky2,prihlasky3,prihlasky4,prihlasky5, vicedenni,misto,oddil, vedouci,cancelled, ext_id,oris_level,oris_region,visibility,zebricek FROM ".TBL_RACE." WHERE datum >= ".$curr_date." AND datum <= ".IncDate($curr_date,GC_SHOW_RACE_DAYS)." ORDER BY datum, datum2, id");
+	$zaznamy = RaceDefaultViewFilter($vysledek ? mysqli_fetch_all($vysledek, MYSQLI_ASSOC) : [], null);
+	if (count($zaznamy) > 0)
 	{
 		$item->link = $g_baseadr.'?id=4';
 		$item->description = 'Jsou to:';
-		while ($zaznam=mysqli_fetch_array($vysledek))
+		foreach ($zaznamy as $zaznam)
 		{
 			if($zaznam['vicedenni'])
 				$datum=Date2StringFT($zaznam['datum'],$zaznam['datum2']);
@@ -61,14 +63,15 @@ if(db_Connect(true))
 
 	$d1 = $curr_date;
 	$d2 = IncDate($curr_date,GC_SHOW_REG_DAYS);
-	$query = 'SELECT id, datum, datum2, nazev, typ, ranking, odkaz, prihlasky, prihlasky1, prihlasky2, prihlasky3, prihlasky4, prihlasky5, vicedenni, misto, oddil, vedouci, cancelled FROM '.TBL_RACE.' WHERE ((prihlasky1 >= '.$d1.' && prihlasky1 <= '.$d2.') || (prihlasky2 >= '.$d1.' && prihlasky2 <= '.$d2.') || (prihlasky3 >= '.$d1.' && prihlasky3 <= '.$d2.') || (prihlasky4 >= '.$d1.' && prihlasky4 <= '.$d2.') || (prihlasky5 >= '.$d1.' && prihlasky5 <= '.$d2.')) ORDER BY datum';
+	$query = 'SELECT id, datum, datum2, nazev, typ, ranking, odkaz, prihlasky, prihlasky1, prihlasky2, prihlasky3, prihlasky4, prihlasky5, vicedenni, misto, oddil, vedouci, cancelled, ext_id, oris_level, oris_region, visibility, zebricek FROM '.TBL_RACE.' WHERE ((prihlasky1 >= '.$d1.' && prihlasky1 <= '.$d2.') || (prihlasky2 >= '.$d1.' && prihlasky2 <= '.$d2.') || (prihlasky3 >= '.$d1.' && prihlasky3 <= '.$d2.') || (prihlasky4 >= '.$d1.' && prihlasky4 <= '.$d2.') || (prihlasky5 >= '.$d1.' && prihlasky5 <= '.$d2.')) ORDER BY datum';
 	@$vysledek=query_db($query);
+	$zaznamy = RaceDefaultViewFilter($vysledek ? mysqli_fetch_all($vysledek, MYSQLI_ASSOC) : [], null);
 
-	if (mysqli_num_rows($vysledek) > 0)
+	if (count($zaznamy) > 0)
 	{
 		$item->link = $g_baseadr.'?id=4';
 		$item->description = 'Jsou to:';
-		while ($zaznam=mysqli_fetch_array($vysledek))
+		foreach ($zaznamy as $zaznam)
 		{
 			if($zaznam['vicedenni'])
 				$datum=Date2StringFT($zaznam['datum'],$zaznam['datum2']);

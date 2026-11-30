@@ -342,18 +342,31 @@ function RIT_SH(divId1, divId2)
 	}
 }
 
-function form_filter_racelist($page,&$filterA,&$filterB,&$filterC,&$filterD, $prefix_r = '')
+// $filterE (optional): 0 = "Naše závody" (default view), 1 = "Všechny závody".
+// The toggle is rendered only with the ORIS auto sync on and a variable passed for $filterE;
+// the caller applies RaceDefaultViewFilter() when $filterE is 0.
+function form_filter_racelist($page,&$filterA,&$filterB,&$filterC,&$filterD, $prefix_r = '', &$filterE = null)
 {
 	global $g_zebricek_cnt;
 	global $g_zebricek;
 	global $g_racetype0_cnt;
 	global $g_racetype0;
 	global $g_racetype0_idx;
+	global $g_oris_auto_sync;
 
-	$urlA = "'./".$page.'&fB='.$filterB.'&fC='.$filterC.'&fD='.$filterD.'&fA=\'';
-	$urlB = "'./".$page.'&fA='.$filterA.'&fC='.$filterC.'&fD='.$filterD.'&fB=\'';
-	$urlC = "'./".$page.'&fA='.$filterA.'&fB='.$filterB.'&fD='.$filterD.'&fC=\'';
-	$urlD = "'./".$page.'&fA='.$filterA.'&fB='.$filterB.'&fC='.$filterC.'&fD=\'';
+	$show_view_toggle = !empty($g_oris_auto_sync) && $filterE !== null;
+	$urlE_part = '';
+	if ($show_view_toggle)
+	{
+		$filterE = ((int)$filterE === 1) ? 1 : 0;
+		$urlE_part = '&fE='.$filterE;
+	}
+
+	$urlA = "'./".$page.'&fB='.$filterB.'&fC='.$filterC.'&fD='.$filterD.$urlE_part.'&fA=\'';
+	$urlB = "'./".$page.'&fA='.$filterA.'&fC='.$filterC.'&fD='.$filterD.$urlE_part.'&fB=\'';
+	$urlC = "'./".$page.'&fA='.$filterA.'&fB='.$filterB.'&fD='.$filterD.$urlE_part.'&fC=\'';
+	$urlD = "'./".$page.'&fA='.$filterA.'&fB='.$filterB.'&fC='.$filterC.$urlE_part.'&fD=\'';
+	$urlE = "'./".$page.'&fA='.$filterA.'&fB='.$filterB.'&fC='.$filterC.'&fD='.$filterD.'&fE=\'';
 	$filter_arr_niceA = array(0=>'všechny',1=>'jen OB',2=>'jen MTBO',3=>'jen LOB',4=>'jen nezařazené');
 	$filter_arr_sqlA = array(1=>'ob',2=>'mtbo',3=>'lob',4=>'jine');
 	if($filterA > 0 && $filterA < 5)
@@ -396,6 +409,18 @@ function form_filter_racelist($page,&$filterA,&$filterB,&$filterC,&$filterD, $pr
 	}
 ?>
 <table><tr><td>
+<?
+	if ($show_view_toggle)
+	{
+		echo('<form>'."\n");
+		echo('<select name="fE" onchange="javascript:location.replace('.$urlE.'+this.options[this.selectedIndex].value,\'_top\')">'."\n");
+		echo('<option value="0"'.(($filterE == 0)? ' selected' : '').'>Naše závody</option>'."\n");
+		echo('<option value="1"'.(($filterE == 1)? ' selected' : '').'>Všechny závody</option>'."\n");
+		echo('</select>'."\n");
+		echo('</form>'."\n");
+		echo('</td><td>&nbsp;&nbsp;</td><td>'."\n");
+	}
+?>
 <form>
 Typ akcí&nbsp;
 <?

@@ -9,23 +9,26 @@ DrawPageTitle('Přihlášky na závody');
 require_once ("./common_race.inc.php");
 require_once ('./url.inc.php');
 require_once ('./ct_renderer_races.inc.php');
+require_once ('./race_view.inc.php');
 
 $fA = $_REQUEST['fA'] ?? null;
 $fB = $_REQUEST['fB'] ?? null;
 $fC = $_REQUEST['fC'] ?? null;
 $fD = $_REQUEST['fD'] ?? null;
+$fE = $_GET['fE'] ?? null;
 
 $fA = (IsSet($fA) && is_numeric($fA)) ? (int)$fA : 0;
 $fB = (IsSet($fB) && is_numeric($fB)) ? (int)$fB : 0;
 $fC = (IsSet($fC) && is_numeric($fC)) ? (int)$fC : 0;  // old races
 $fD = (IsSet($fD) && is_numeric($fD)) ? (int)$fD : 0;  // type 0
-$sql_sub_query = form_filter_racelist('index.php?id='.$id.(($subid != 0) ? '&subid='.$subid : ''),$fA,$fB,$fC,$fD,'r.');
+$fE = (IsSet($fE) && is_numeric($fE) && (int)$fE === 1) ? 1 : 0;  // 0 = Naše závody, 1 = Všechny závody
+$sql_sub_query = form_filter_racelist('index.php?id='.$id.(($subid != 0) ? '&subid='.$subid : ''),$fA,$fB,$fC,$fD,'r.',$fE);
 
 //when show all races reverse order
 $order = ($fC == 1) ? "desc" : "";
 
 $query = 'SELECT r.id, r.datum, datum2, nazev, typ0, typ, ranking, odkaz, prihlasky, prihlasky1, prihlasky2, prihlasky3, '.
-		'prihlasky4, prihlasky5, vicedenni, misto, oddil,  kapacita, prihlasenych, kat, termin, cancelled, r.vedouci, if(vedouci=0, "-", concat(u.jmeno, " ", u.prijmeni)) as vedouci_jmeno '.
+		'prihlasky4, prihlasky5, r.ext_id, r.oris_level, r.oris_region, r.visibility, r.zebricek, vicedenni, misto, oddil,  kapacita, prihlasenych, kat, termin, cancelled, r.vedouci, if(vedouci=0, "-", concat(u.jmeno, " ", u.prijmeni)) as vedouci_jmeno '.
 		'FROM '.TBL_RACE.' r LEFT JOIN '.TBL_ZAVXUS.' zu ON r.id = zu.id_zavod AND zu.id_user='.$usr->user_id.' left join '.TBL_USER.' u on u.id = r.vedouci '.
 		$sql_sub_query." ORDER BY r.datum $order, datum2 $order, r.id $order";
 
@@ -33,6 +36,8 @@ $query = 'SELECT r.id, r.datum, datum2, nazev, typ0, typ, ranking, odkaz, prihla
 
 // Fetch all rows into array
 $zaznamy  = $vysledek ? mysqli_fetch_all($vysledek, MYSQLI_ASSOC) : [];
+if ($fE == 0)
+	$zaznamy = RaceDefaultViewFilter($zaznamy, (int)$usr->user_id);
 $num_rows = count ($zaznamy);
 
 @$vysledek2=query_db("SELECT * FROM ".TBL_USER." where id=$usr->user_id");

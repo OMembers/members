@@ -59,6 +59,8 @@ These files are not part of the PHP runtime and must not be deployed to the prod
 - Reusable workflow helpers live under `tests/playwright/helpers/`
 - Shared multi-step workflow specs can live under `tests/playwright/workflows/`
 - `workflows/oris-relay-race-flow.spec.js` covers imported relay races, whose registrations stay local and do not create individual ORIS entries
+- `workflows/race-default-view.spec.js` covers the "Naše závody" default view (#78) on race lists, the home page, `rss.php`, `api_racelist.php` and `api_directory.php`. It seeds its own races straight into `tst_zavod` and asserts only on them.
+  - Feature-off checks: the committed Docker autotest configuration turns `$g_oris_auto_sync` off for a single request carrying the header `X-Members-Autotest-Oris-Sync: 0` (the spec sets it with `test.use({ extraHTTPHeaders })`), so parallel specs are unaffected. `MEMBERS_ORIS_AUTO_SYNC=0` in the web container environment turns it off for the whole stack. Neither exists in production configuration.
 - Manual-only suites can use a dedicated Playwright config when they must stay out of the default parallel run
   - Bank connector error checks: `npm run test:e2e:bank-errors`
   - Config: `playwright.bank-errors.config.js`
