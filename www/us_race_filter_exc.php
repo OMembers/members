@@ -6,7 +6,7 @@ require_once ("./common.inc.php");
 require_once ('./url.inc.php');
 require_once ('./race_view.inc.php');
 
-if (!IsLoggedUser() || empty($g_oris_auto_sync))
+if (!IsLoggedUser() || empty($g_oris_auto_sync) || !defined('TBL_RACE_FILTER'))
 {
 	header("location: ".$g_baseadr."error.php?code=21");
 	exit;

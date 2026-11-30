@@ -542,8 +542,13 @@ if (mysqli_num_rows($vysledek_m) > 0)
 if ($oris_sync !== null && $oris_sync['seeding_completed'] && $oris_sync['seeded_total'] > 0)
 {
 	$seed_msg = 'Importováno '.$oris_sync['seeded_total'].' závodů z ORISu'.EMAIL_ENDL.$g_baseadr.EMAIL_ENDL;
+	$seed_msg .= EMAIL_ENDL.DIV_LINE.EMAIL_ENDL;
+	$seed_msg .= 'Vygenerováno dne '.Date2String($curr_date).EMAIL_ENDL;
+	$seed_msg .= 'Změnu a případné zrušení zasílaných informací provedete přes přihláškový systém oddílu '.$g_shortcut.'.'.EMAIL_ENDL;
+	$seed_msg .= 'Nejlépe přímo na adrese '.$g_baseadr.EMAIL_ENDL;
 	$seed_sent = array();
-	$vysledek_s = query_db('SELECT DISTINCT email FROM '.TBL_MAILINFO." WHERE email <> ''");
+	// jen odberatele upozorneni na pridane zavody (stejny filtr jako bezny prehled zmen)
+	$vysledek_s = query_db('SELECT DISTINCT email FROM '.TBL_MAILINFO." WHERE email <> '' AND active_ch = 1 AND (ch_data & ".(int)$g_modify_flag[1]['id'].") <> 0");
 	if ($vysledek_s != FALSE)
 	{
 		while ($zaznam_s = mysqli_fetch_assoc($vysledek_s))

@@ -19,3 +19,10 @@ php tests/php/race-visibility.php
 
 Covers the dependency-free race visibility and ORIS import rules in
 `www/lib/race_visibility.php`.
+
+```sh
+php tests/php/race-store-limits.php
+```
+
+Covers cutting ORIS strings to the `TBL_RACE` column widths in
+`www/lib/race_store.inc.php`.

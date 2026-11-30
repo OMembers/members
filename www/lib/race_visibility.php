@@ -62,6 +62,19 @@ function IsOrisEventImportable(array $event) {
     return true;
 }
 
+/**
+ * Skip key of an ORIS getEventList item, stored in TBL_RACE.oris_version (VARCHAR(32)).
+ * Version alone misses class changes, so ClassesLastModifiedTimeStamp is part of the key.
+ * '' when ORIS sends neither (no skipping possible); hashed when longer than the column.
+ */
+function OrisSyncVersionKey(array $event) {
+    $version = isset($event['Version']) ? trim((string)$event['Version']) : '';
+    $classes = isset($event['ClassesLastModifiedTimeStamp']) ? trim((string)$event['ClassesLastModifiedTimeStamp']) : '';
+    if ($version === '' && $classes === '') return '';
+    $key = $version . '|' . $classes;
+    return strlen($key) > 32 ? md5($key) : $key;
+}
+
 function ClubVisibilityProfile($homeRegion) {
     $homeRegion = (string)$homeRegion;
     return [

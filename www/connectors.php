@@ -256,7 +256,7 @@ class OrisCZConnector implements ConnectorInterface {
 				if (!is_array($event) || !isset($event['ID']) || !IsOrisEventImportable($event)) continue;
 				$result[] = [
 					'id' => (string)$event['ID'],
-					'version' => isset($event['Version']) ? (string)$event['Version'] : '',
+					'version' => OrisSyncVersionKey($event),
 				];
 			}
 			return $result;

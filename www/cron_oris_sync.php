@@ -98,28 +98,38 @@ function cron_oris_sync(bool $fromCron = false): array {
 
 	// lib/oris_sync.inc.php (pending entry flush) uses cwd-relative includes; cron may run from CLI elsewhere.
 	$oldCwd = getcwd();
+	$markerFailed = false;
 	@chdir(dirname(__FILE__));
 	try {
 		try {
 			$result['seeded'] = cron_oris_sync_is_seeding();
-			if ($result['seeded'] && !file_exists(cron_oris_sync_seeding_file()))
-				@file_put_contents(cron_oris_sync_seeding_file(), '0');
-			cron_oris_sync_run($result);
+			if ($result['seeded'] && !file_exists(cron_oris_sync_seeding_file())) {
+				// Without the marker a seeding aborted midway would not be resumed silently: insert nothing.
+				if (@file_put_contents(cron_oris_sync_seeding_file(), '0') === false) {
+					$result['errors'][] = 'Nelze zapsat značku první synchronizace do adresáře logs.';
+					$result['aborted'] = true;
+					$markerFailed = true;
+					cron_oris_sync_log('Error: cannot create seeding marker '.cron_oris_sync_seeding_file().', nothing imported.');
+				}
+			}
+			if (!$markerFailed)
+				cron_oris_sync_run($result);
 		} catch (Throwable $e) {
 			$result['errors'][] = 'Neočekávaná chyba: '.$e->getMessage();
 			$result['aborted'] = true;
 			cron_oris_sync_log('Error: unexpected '.get_class($e).': '.$e->getMessage());
 		}
 
-		if ($result['seeded']) {
+		if ($result['seeded'] && !$markerFailed) {
 			$total = cron_oris_sync_seeding_count() + $result['added'];
 			$result['seeded_total'] = $total;
 			if ($fromCron && !$result['aborted']) {
 				@unlink(cron_oris_sync_seeding_file());
 				$result['seeding_completed'] = true;
 				cron_oris_sync_log('Seeding completed, '.$total.' races imported.');
-			} else {
-				@file_put_contents(cron_oris_sync_seeding_file(), (string)$total);
+			} elseif (@file_put_contents(cron_oris_sync_seeding_file(), (string)$total) === false) {
+				$result['errors'][] = 'Nelze zapsat značku první synchronizace do adresáře logs.';
+				cron_oris_sync_log('Error: cannot update seeding marker '.cron_oris_sync_seeding_file().' to '.$total.' races.');
 			}
 		}
 	} finally {
@@ -229,13 +239,45 @@ function cron_oris_sync_run(array &$result): void {
 		}
 	}
 
-	// Future races with an ORIS id that ORIS no longer lists: log only.
+	// Future races with an ORIS id outside the importable list (manually imported races of
+	// excluded levels, unofficial or removed events): refresh from getRaceInfo, which has no
+	// Version, so no skipping. Never inserted or deleted here.
 	foreach ($local as $extId => $rows) {
+		$extId = (string)$extId;
 		if (isset($listed[$extId]))
 			continue;
+		$future = [];
 		foreach ($rows as $raceRow) {
 			if ((int)$raceRow['datum'] >= $today)
+				$future[] = $raceRow;
+		}
+		if (empty($future))
+			continue;
+
+		if ($result['aborted'])
+			break; // budget already exceeded in the list loop
+		if (microtime(true) - $startedAt > $budget) {
+			$result['aborted'] = true;
+			cron_oris_sync_log('Time budget of '.$budget.' s exceeded, stopping.');
+			break;
+		}
+		try {
+			$info = $connector->getRaceInfo($extId);
+		} catch (Throwable $e) {
+			$info = null;
+			cron_oris_sync_log('Error: ORIS ID '.$extId.': '.get_class($e).': '.$e->getMessage());
+		}
+		foreach ($future as $raceRow) {
+			if ($info === null) {
 				cron_oris_sync_log('Race id '.$raceRow['id'].' (ORIS ID '.$extId.') is not in the ORIS list.');
+				continue;
+			}
+			try {
+				cron_oris_sync_update((int)$raceRow['id'], $extId, null, $info, $g_racetype, $result);
+			} catch (Throwable $e) {
+				$result['errors'][] = 'ORIS ID '.$extId.': '.$e->getMessage();
+				cron_oris_sync_log('Error: ORIS ID '.$extId.': '.get_class($e).': '.$e->getMessage());
+			}
 		}
 	}
 }
@@ -266,7 +308,8 @@ function cron_oris_sync_insert(string $extId, string $version, $connector, array
 	cron_oris_sync_log('Added race id '.$newId.' (ORIS ID '.$extId.', version '.$version.', '.($visible ? 'shown' : 'hidden').').');
 }
 
-function cron_oris_sync_update(int $raceId, string $extId, string $version, RaceDTO $info, array $raceTypes, array &$result): void {
+/** @param ?string $version list skip key to store; null = race not in the list, keep oris_version as is. */
+function cron_oris_sync_update(int $raceId, string $extId, ?string $version, RaceDTO $info, array $raceTypes, array &$result): void {
 	$raceRow = fetchRaceRow($raceId);
 	if ($raceRow === false) {
 		$result['errors'][] = 'ORIS ID '.$extId.': závod nebyl v databázi nalezen.';
@@ -280,7 +323,8 @@ function cron_oris_sync_update(int $raceId, string $extId, string $version, Race
 
 	$dataChanged = !empty($changed);
 	$labels = getChangedLabels($changed);
-	$changed['oris_version'] = $version;
+	if ($version !== null)
+		$changed['oris_version'] = $version;
 
 	if (!executeRaceUpdate($raceId, $changed)) {
 		$result['errors'][] = 'ORIS ID '.$extId.': nepodařilo se uložit změny.';
@@ -294,7 +338,7 @@ function cron_oris_sync_update(int $raceId, string $extId, string $version, Race
 	}
 
 	$result['updated']++;
-	cron_oris_sync_log('Updated race id '.$raceId.' (ORIS ID '.$extId.', version '.$version.'): '.implode(', ', $labels).'.');
+	cron_oris_sync_log('Updated race id '.$raceId.' (ORIS ID '.$extId.', version '.($version ?? 'unlisted').'): '.implode(', ', $labels).'.');
 
 	if (array_key_exists('entry_start', $changed)) {
 		$newEntryStart = $changed['entry_start'];

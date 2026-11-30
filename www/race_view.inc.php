@@ -37,6 +37,8 @@ function LoadRaceIdsWithEntries(array $raceIds): array
 // Personal race filter of a user as a visibility profile; null when the user has none (use the club profile).
 function LoadUserVisibilityProfile(int $userId): ?array
 {
+	if (!defined('TBL_RACE_FILTER'))
+		return null; // cfg/_tables.php of an older install: no personal filters
 	$stmt = db_prepare('SELECT regions, zb, hide_mask FROM '.TBL_RACE_FILTER.' WHERE id_user = ? LIMIT 1');
 	if ($stmt === false)
 		return null;

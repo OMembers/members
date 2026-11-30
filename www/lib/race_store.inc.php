@@ -18,6 +18,26 @@ function mapRaceTypeToDbEnum($typeValue, array $raceTypes): string
 	return (string)$typeValue;
 }
 
+/** Character widths of TBL_RACE varchar columns filled from ORIS (tst_zavod in the db_init dump). */
+const RACE_FIELD_MAX_LENGTHS = [
+	'ext_id' => 8,
+	'nazev' => 70,
+	'misto' => 50,
+	'odkaz' => 100,
+	'oddil' => 8,
+	'oris_region' => 64,
+];
+
+/** Cut over-long ORIS strings to the column width so strict SQL mode does not reject the row. */
+function RaceLimitFieldLengths(array $fields): array
+{
+	foreach (RACE_FIELD_MAX_LENGTHS as $column => $max) {
+		if (isset($fields[$column]) && is_string($fields[$column]) && mb_strlen($fields[$column], 'UTF-8') > $max)
+			$fields[$column] = mb_substr($fields[$column], 0, $max, 'UTF-8');
+	}
+	return $fields;
+}
+
 function createRaceUpdateMap(RaceDTO $raceInfo, array $raceRow, array $raceTypes): array
 {
 	$datum = (int)$raceInfo->datum;
@@ -82,7 +102,7 @@ function createRaceUpdateMap(RaceDTO $raceInfo, array $raceRow, array $raceTypes
 	$update['oris_region'] = $raceInfo->oris_region;
 	$update['modify_flag'] = $modify_flag;
 
-	return $update;
+	return RaceLimitFieldLengths($update);
 }
 
 function getChangedUpdates(array $raceRow, array $update): array
@@ -193,7 +213,7 @@ function RaceFieldsFromDto(RaceDTO $info): array
 	if ($odkaz != '')
 		$odkaz = cononize_url($odkaz, 1);
 
-	return [
+	return RaceLimitFieldLengths([
 		'ext_id' => (string)$info->ext_id,
 		'datum' => (int)$info->datum,
 		'datum2' => $vicedenni ? (int)$info->datum2 : 0,
@@ -223,7 +243,7 @@ function RaceFieldsFromDto(RaceDTO $info): array
 		'oris_region' => $info->oris_region,
 		'vedouci' => 0,
 		'poslano' => 0,
-	];
+	]);
 }
 
 /**

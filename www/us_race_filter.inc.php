@@ -7,7 +7,11 @@ DrawPageTitle('Moje závody');
 ?>
 <CENTER>
 <?
-if (IsLogged() && !empty($g_oris_auto_sync))
+if (IsLogged() && !empty($g_oris_auto_sync) && !defined('TBL_RACE_FILTER'))
+{
+	echo '<p>Osobní filtr závodů není dostupný: v cfg/_tables.php chybí tabulka TBL_RACE_FILTER.</p>';
+}
+else if (IsLogged() && !empty($g_oris_auto_sync))
 {
 	$profile = LoadUserVisibilityProfile((int)$usr->user_id);
 	$hasOwn = ($profile !== null);

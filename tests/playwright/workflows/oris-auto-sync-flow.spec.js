@@ -28,6 +28,7 @@ const {
   mailpitMessagesTo,
   runCron,
   SEEDING_MARKER,
+  todayUnix,
   waitForMailTo,
 } = require('../helpers/oris-sync');
 const { addUtcDays, createWorkflowRun } = require('../helpers/workflow-runtime');
@@ -78,6 +79,7 @@ test.describe('ORIS automatic race sync', () => {
     db = await connectMembersDb();
     state.runId = createWorkflowRun('oris-auto-sync').runId;
     state.subA = `oris-sync-a-${state.runId}@example.test`;
+    state.subOff = `oris-sync-off-${state.runId}@example.test`;
 
     const [[{ cnt }]] = await db.execute('SELECT COUNT(*) AS cnt FROM tst_zavod WHERE oris_version IS NOT NULL');
     // Fresh = never synced and no unfinished seeding (marker) left by another run.
@@ -96,18 +98,24 @@ test.describe('ORIS automatic race sync', () => {
     });
 
     // Subscriber listed twice: the seeding email must still arrive only once.
-    // active_ch with all change kinds: a flagged ("Přidáno") race would produce a digest.
+    // active_ch with all change kinds (incl. 2 = "Závod přidán"): a flagged ("Přidáno") race
+    // would produce a digest, and only such subscribers get the seeding email.
     for (let i = 0; i < 2; i++) {
       await insertMailSubscriber(db, state.subA, { active_ch: 1, ch_data: 7 });
     }
+    // Change notifications switched off: no seeding email.
+    await insertMailSubscriber(db, state.subOff, { active_ch: 0, ch_data: 7 });
   });
 
   test.afterAll(async ({ request }) => {
     await setOrisMockSettings(request, { eventListUpstream: true, mode: 'normal' });
     if (db) {
       try {
-        await db.execute('DELETE FROM tst_xmailinfo WHERE email = ?', [state.subA]);
+        await db.execute('DELETE FROM tst_xmailinfo WHERE email IN (?, ?)', [state.subA, state.subOff]);
         await db.execute('DELETE FROM tst_zavxus WHERE id_user = ?', [FLUSH_USER_ID]);
+        if (state.ids.sem) {
+          await db.execute('DELETE FROM tst_zavod WHERE ext_id = ?', [state.ids.sem]);
+        }
         await db.execute('DELETE FROM tst_users WHERE id = ? AND sort_name = ?', [FLUSH_USER_ID, FLUSH_MARKER]);
       } finally {
         await db.end();
@@ -155,6 +163,11 @@ test.describe('ORIS automatic race sync', () => {
     expect(Number(match[1])).toBe(state.sync1.seededTotal);
     expect(lines[1]).toMatch(/^https?:\/\//);
     expect(seeding.text).not.toContain('Přidáno do kalendáře');
+    expect(seeding.text).toContain('Změnu a případné zrušení zasílaných informací');
+
+    // Opted out of change notifications (active_ch = 0): no seeding email.
+    const offMessages = await mailpitMessagesTo(request, state.subOff);
+    expect(offMessages.filter((m) => m.text.includes('z ORISu'))).toHaveLength(0);
   });
 
   test('insert defaults', async () => {
@@ -221,6 +234,27 @@ test.describe('ORIS automatic race sync', () => {
     expect(after.transport).toBe(3);
     expect(after.visibility).toBe(2);
     expect(after.oris_version).not.toBe(race.oris_version);
+  });
+
+  test('race outside the importable list is still updated', async ({ request }) => {
+    // A manually imported race of an excluded level (SEM) never appears in the importable
+    // list, yet as a future race with an ORIS ID it is refreshed via getRaceInfo.
+    const [insert] = await db.execute(
+      `INSERT INTO tst_zavod (ext_id, datum, nazev, misto, typ, typ0, kategorie, poznamka, vedouci, poslano, modify_flag, transport, ubytovani)
+       VALUES (?, ?, ?, ?, 'ob', 'Z', '', '', 0, 0, 0, 3, 0)`,
+      [state.ids.sem, todayUnix() + 42 * 86400, state.names.sem, 'Místo sem'],
+    );
+    const renamed = `${state.names.sem} přejmenován`;
+    await updateOrisMockRace(request, state.ids.sem, { name: renamed });
+
+    await syncCron(request);
+
+    const rows = await racesByExtId(state.ids.sem);
+    expect(rows, 'never inserted a second row').toHaveLength(1);
+    expect(rows[0].id).toBe(insert.insertId);
+    expect(rows[0].nazev).toBe(renamed);
+    expect(rows[0].transport).toBe(3);
+    expect(rows[0].oris_version).toBeNull();
   });
 
   test('entries open flushes pending entries', async ({ request }) => {
