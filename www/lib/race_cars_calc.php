@@ -49,3 +49,31 @@ function race_cars_km_deadline_ts(int $datum, int $datum2): int {
     $end = ($datum2 > 0) ? $datum2 : $datum;
     return (int) mktime(0, 0, 0, (int) date('n', $end), (int) date('j', $end) + 8, (int) date('Y', $end));
 }
+
+// Car departure from form fields: date 'Y-m-d' + time 'H:i' (or 'H:i:s') in the server timezone.
+// Returns the timestamp, null when no time was given (departure time unknown), false on invalid input.
+function race_cars_parse_depart(string $date, string $time) {
+    $date = trim($date);
+    $time = trim($time);
+    if ($time === '')
+        return null;
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^(\d{2}):(\d{2})(:\d{2})?$/', $time, $m))
+        return false;
+    [$y, $mo, $d] = array_map('intval', explode('-', $date));
+    $h = (int) $m[1];
+    $mi = (int) $m[2];
+    if (!checkdate($mo, $d, $y) || $h > 23 || $mi > 59)
+        return false;
+    return (int) mktime($h, $mi, 0, $mo, $d, $y);
+}
+
+// Departure for display, e.g. 'So 14.3. 6:30, Brno Tesco'; either part may be missing.
+function race_cars_format_depart(?int $ts, string $place): string {
+    static $days = ['Ne', 'Po', 'Út', 'St', 'Čt', 'Pá', 'So'];
+    $parts = [];
+    if ($ts !== null)
+        $parts[] = $days[(int) date('w', $ts)] . ' ' . date('j.n. G:i', $ts);
+    if (trim($place) !== '')
+        $parts[] = trim($place);
+    return implode(', ', $parts);
+}

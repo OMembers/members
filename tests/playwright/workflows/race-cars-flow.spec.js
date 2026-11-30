@@ -29,12 +29,14 @@ async function readMemberChiefId(page, userId) {
 const carsUrl = (raceId) => `./race_cars.php?id_zav=${raceId}`;
 const carRow = (page, driverName) => page.locator('tr.car', { hasText: driverName });
 
-async function addCar(page, { driverName, seats, note = '' }) {
+async function addCar(page, { driverName, seats, note = '', departPlace = '', departTime = '' }) {
   const form = page.locator('form#add-car');
   await form.locator('select[name="id_driver"]').selectOption('0');
   await form.locator('input[name="driver_name"]').fill(driverName);
   await form.locator('input[name="seats"]').fill(String(seats));
   await form.locator('input[name="note"]').fill(note);
+  await form.locator('input[name="depart_place"]').fill(departPlace);
+  await form.locator('input[name="depart_time"]').fill(departTime);
   await form.locator('button[type="submit"]').click();
   await page.waitForLoadState();
 }
@@ -198,6 +200,74 @@ test.describe.serial('Race cars flow', () => {
     const html = await response.text();
     expect(html).toContain('&lt;script&gt;x&lt;/script&gt;');
     expect(html).not.toContain('<script>x</script>');
+  });
+
+  test('driver sets departure place and time, edits it, invalid time is rejected', async ({ page }) => {
+    state.driver4 = `PW Řidič4 ${state.run.runId}`;
+    await loginAs(page, 'member');
+    await page.goto(carsUrl(state.race.id));
+    const raceDate = await page.locator('form#add-car input[name="depart_date"]').inputValue();
+    expect(raceDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await addCar(page, { driverName: state.driver4, seats: 3, departPlace: 'Brno Tesco', departTime: '06:30' });
+
+    const row = carRow(page, state.driver4);
+    state.car4Id = await row.getAttribute('data-car-id');
+    const [y, m, d] = raceDate.split('-').map(Number);
+    await expect(row.locator('td.car-depart')).toContainText(`${d}.${m}. 6:30, Brno Tesco`);
+
+    const edit = row.locator('form.edit-car');
+    await expect(edit.locator('input[name="depart_place"]')).toHaveValue('Brno Tesco');
+    await expect(edit.locator('input[name="depart_time"]')).toHaveValue('06:30');
+    await edit.locator('input[name="depart_place"]').fill('Brno Lesná');
+    await edit.locator('input[name="depart_time"]').fill('18:00');
+    await edit.locator('button[type="submit"]').click();
+    await page.waitForLoadState();
+    await expect(page.locator('#cars-msg')).toHaveAttribute('data-msg', 'ok_edit_car');
+    await expect(carRow(page, state.driver4).locator('td.car-depart')).toContainText('18:00, Brno Lesná');
+
+    await postFormInSession(page, './race_cars_exc.php', {
+      action: 'edit_car', id_zav: String(state.race.id), id_car: state.car4Id, seats: '3',
+      depart_place: 'X', depart_date: raceDate, depart_time: '25:99',
+    });
+    await page.goto(carsUrl(state.race.id));
+    await expect(carRow(page, state.driver4).locator('td.car-depart')).toContainText('18:00, Brno Lesná');
+  });
+
+  test('enrol note is shown; only allowed people change it', async ({ page, browser }) => {
+    await loginAs(page, 'member');
+    await page.goto(carsUrl(state.race.id));
+    const row = carRow(page, state.driver4);
+    await row.locator('form.enrol-ext input[name="name"]').fill('PW Pozdě');
+    await row.locator('form.enrol-ext input[name="note"]').fill('potřebuji jet o 5 minut později');
+    await row.locator('form.enrol-ext button[type="submit"]').click();
+    await page.waitForLoadState();
+    const person = carRow(page, state.driver4).locator('ul.car-people li', { hasText: 'PW Pozdě' });
+    await expect(person.locator('i.person-note')).toHaveText('potřebuji jet o 5 minut později');
+    const personId = await person.getAttribute('data-person-id');
+
+    const smContext = await browser.newContext();
+    const smPage = await smContext.newPage();
+    try {
+      await loginAs(smPage, 'smallManager');
+      await smPage.goto(carsUrl(state.race.id));
+      const smPerson = carRow(smPage, state.driver4).locator('ul.car-people li', { hasText: 'PW Pozdě' });
+      await expect(smPerson.locator('form.set-person-note')).toHaveCount(0);
+      await postFormInSession(smPage, './race_cars_exc.php', {
+        action: 'set_person_note', id_zav: String(state.race.id), id_person: personId, note: 'hack',
+      });
+      await smPage.goto(carsUrl(state.race.id));
+      await expect(smPerson.locator('i.person-note')).toHaveText('potřebuji jet o 5 minut později');
+    } finally {
+      await smContext.close();
+    }
+
+    await page.goto(carsUrl(state.race.id));
+    const form = person.locator('form.set-person-note');
+    await form.locator('input[name="note"]').fill('o 10 minut později');
+    await form.locator('button[type="submit"]').click();
+    await page.waitForLoadState();
+    await expect(page.locator('#cars-msg')).toHaveAttribute('data-msg', 'ok_person_note');
+    await expect(person.locator('i.person-note')).toHaveText('o 10 minut později');
   });
 
   test('closed registration is read-only for member', async ({ page, browser }) => {

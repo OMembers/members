@@ -37,6 +37,8 @@ function race_cars_load(int $race_id): array
 				'seats' => (int)$row['seats'],
 				'note' => (string)($row['note'] ?? ''),
 				'km' => ($row['km'] !== null) ? (int)$row['km'] : null,
+				'depart_place' => (string)($row['depart_place'] ?? ''),
+				'depart_time' => ($row['depart_time'] !== null) ? (int)$row['depart_time'] : null,
 				'people' => [],
 			];
 		}
@@ -56,6 +58,7 @@ function race_cars_load(int $race_id): array
 					'label' => ($user !== null) ? (string)$row['sort_name'] : (string)$row['name'],
 					'added_by' => (int)$row['id_added_by'],
 					'chief_id' => ($user !== null) ? (int)$row['chief_id'] : 0,
+					'note' => (string)($row['note'] ?? ''),
 				];
 			}
 		}

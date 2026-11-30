@@ -20,6 +20,8 @@ $sql[0] = "CREATE TABLE `".TBL_RACE_CARS."` (
   `seats` tinyint(3) UNSIGNED NOT NULL,
   `note` varchar(255) DEFAULT NULL,
   `km` int(11) DEFAULT NULL,
+  `depart_place` varchar(100) DEFAULT NULL,
+  `depart_time` int(11) DEFAULT NULL,
   `id_created_by` smallint(5) UNSIGNED NOT NULL,
   PRIMARY KEY (`id`),
   KEY `id_zavod` (`id_zavod`)
@@ -31,6 +33,7 @@ $sql[1] = "CREATE TABLE `".TBL_RACE_CAR_PEOPLE."` (
   `id_car` int(10) UNSIGNED NOT NULL,
   `id_user` smallint(5) UNSIGNED DEFAULT NULL,
   `name` varchar(100) DEFAULT NULL,
+  `note` varchar(255) DEFAULT NULL,
   `id_added_by` smallint(5) UNSIGNED NOT NULL,
   PRIMARY KEY (`id`),
   KEY `id_car` (`id_car`)

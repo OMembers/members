@@ -176,3 +176,20 @@ Rozhodl uživatel po prvním demu. **Nahrazuje** části „Data“ (`zavod.dopr
   - Auto bez km: ve výpočtu se nepočítá, jeho lidé mají 0; stránka Auta i finance upozorní „U N aut chybí km.“ *(moje volba)*
 - API: km dál mimo API (beze změny endpointů).
 - **Sazba u akce (rozhodl uživatel):** `zavod.doprava_sazba` se naplní z `settings.fin_km_rate`, jakmile akce dostane `transport=4` (založení/úprava akce; u starších akcí typu 4 bez sazby při prvním otevření stránky Auta). Na stránce Auta je sazba vždy vidět a mění ji **finančník a admin** (celé číslo 0–100). Změna globální sazby se týká jen nových akcí. 🚗 ve financích sazbu už nesnapshotuje, jen použije sazbu akce; po změně sazby finančník znovu klikne 🚗 a uloží.
+
+## Změna 2026-11-30: odjezd auta, poznámka k zápisu
+
+Rozhodl uživatel (návrh schválen).
+
+- **Odjezd auta:** `race_cars.depart_place VARCHAR(100) NULL` (odkud) a `race_cars.depart_time INT NULL`
+  (unix timestamp, kdy – stejná konvence jako `zavod.datum`). Obě nepovinná. Formulář: místo (text),
+  datum (`type=date`, předvyplněné dnem akce) a čas (`type=time`); bez času se `depart_time` neukládá.
+  Upravuje se spolu s místy a poznámkou auta (tlačítko Upravit, stejná práva). V tabulce sloupec
+  **Odjezd** ve tvaru „So 14.3. 6:30, Brno Tesco“.
+- **Poznámka k zápisu:** `race_car_people.note VARCHAR(255) NULL`. Volitelné pole u „Zapsat se / člena /
+  hosta“; zobrazuje se za jménem kurzívou. Dodatečně ji mění ti, kdo smějí člověka odepsat
+  (`race_cars_can_remove_person`), akcí `set_person_note`.
+- Migrace 3.5.3.680 nevyšla → sloupce přímo v `CREATE TABLE`.
+- **API:** `cars` vrací `depart_place`, `depart_time` (ISO `YYYY-MM-DDTHH:MM` místního času nebo null)
+  a u lidí `note`; `car_add`/`car_edit` přijímají `depart_place`, `depart_time`; `enrol` přijímá `note`;
+  nový `POST /race/{id}/car/{car_id}/person/{person_id}` mění `note`.

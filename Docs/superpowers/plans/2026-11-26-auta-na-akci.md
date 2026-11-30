@@ -203,3 +203,14 @@ Spec: section „Změna 2026-11-27“ in `docs/superpowers/specs/2026-11-26-auta
 - [ ] Finance prefill + render use new calc; zavxus insert for all member payers.
 - [ ] E2E: driver sets km after registration deadline; driver blocked after deadline+7, finance allowed, leader allowed; soustředění prefill gives 0; update existing set_km tests to set_car_km; rate: new race gets global rate, finance changes race rate, member cannot, global change does not touch existing race.
 - [ ] Full regression, commit.
+
+### Task 9: departure + enrol note (spec „Změna 2026-11-30“)
+
+**Files:** migration 3.5.3.680 + `docker/db_init/d235220_members_latest.sql`; `www/lib/race_cars_calc.php`
+(`race_cars_parse_depart(string $date, string $time): int|null|false`, `race_cars_format_depart(?int $ts, string $place): string`);
+`www/common_race_cars.inc.php` (load `depart_place`, `depart_time`, person `note`); `www/race_cars.php`; `www/race_cars_exc.php`
+(`add_car`/`edit_car` fields, `enrol` note, `set_person_note`); members_api `endpoints/cars.php` + `openapi.yaml`.
+
+- [ ] PHP test `tests/php/race-cars-depart.php`: parse (empty time → null; bad date/time → false; valid → ts in Europe/Prague), format (`So 14.3. 6:30, Brno`, place only, time only, nothing → '').
+- [ ] E2E in `race-cars-flow.spec.js`: driver adds car with departure → shown in `td.car-depart`; edit changes it; enrol with note → shown; `set_person_note` by self ok, by unrelated member `err_perm`.
+- [ ] Implement, run PHP tests + race-cars-flow, commit. API: lint (`php -l`), commit on `feature/race-cars`.

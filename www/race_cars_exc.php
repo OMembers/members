@@ -67,6 +67,21 @@ function race_cars_valid_seats($seats)
 	return ($seats >= 1 && $seats <= 8) ? $seats : 0;
 }
 
+// Departure fields of the car forms -> SQL values [place, time], or null on invalid input.
+function race_cars_depart_sql()
+{
+	$place = mb_substr(trim((string)($_POST['depart_place'] ?? '')), 0, 100);
+	$time = race_cars_parse_depart((string)($_POST['depart_date'] ?? ''), (string)($_POST['depart_time'] ?? ''));
+	if ($time === false)
+		return null;
+	return [($place !== '') ? "'".correct_sql_string($place)."'" : 'NULL', ($time !== null) ? (string)$time : 'NULL'];
+}
+
+function race_cars_person_note()
+{
+	return mb_substr(trim((string)($_POST['note'] ?? '')), 0, 255);
+}
+
 db_Connect();
 
 $race = null;
@@ -101,15 +116,16 @@ switch ($action)
 		else
 			$who = race_cars_resolve_who('ext', null, $_POST['driver_name'] ?? '');
 		$seats = race_cars_valid_seats($_POST['seats'] ?? '');
-		if ($who === null || $seats == 0)
+		$depart = race_cars_depart_sql();
+		if ($who === null || $seats == 0 || $depart === null)
 			race_cars_back($id_zav, 'err_input');
 		if ($who[0] !== null && race_cars_member_in_race($id_zav, $who[0]))
 			race_cars_back($id_zav, 'err_dup');
 		$note = mb_substr(trim((string)($_POST['note'] ?? '')), 0, 255);
 		$driver_sql = ($who[0] !== null) ? (string)$who[0] : 'NULL';
 		$name_sql = ($who[1] !== null) ? "'".correct_sql_string($who[1])."'" : 'NULL';
-		query_db('INSERT INTO '.TBL_RACE_CARS.' (id_zavod, id_driver, driver_name, seats, note, id_created_by) VALUES ('
-			.$id_zav.', '.$driver_sql.', '.$name_sql.', '.$seats.", '".correct_sql_string($note)."', ".$uid.')');
+		query_db('INSERT INTO '.TBL_RACE_CARS.' (id_zavod, id_driver, driver_name, seats, note, depart_place, depart_time, id_created_by) VALUES ('
+			.$id_zav.', '.$driver_sql.', '.$name_sql.', '.$seats.", '".correct_sql_string($note)."', ".$depart[0].', '.$depart[1].', '.$uid.')');
 		race_cars_back($id_zav, 'ok_add_car');
 
 	case 'edit_car':
@@ -119,12 +135,13 @@ switch ($action)
 		if (!race_cars_can_edit_car($race, $car))
 			race_cars_back($id_zav, 'err_perm');
 		$seats = race_cars_valid_seats($_POST['seats'] ?? '');
-		if ($seats == 0)
+		$depart = race_cars_depart_sql();
+		if ($seats == 0 || $depart === null)
 			race_cars_back($id_zav, 'err_input');
 		if ($seats < count($car['people']))
 			race_cars_back($id_zav, 'err_full');
 		$note = mb_substr(trim((string)($_POST['note'] ?? '')), 0, 255);
-		query_db('UPDATE '.TBL_RACE_CARS.' SET seats='.$seats.", note='".correct_sql_string($note)."' WHERE id=".$car['id']);
+		query_db('UPDATE '.TBL_RACE_CARS.' SET seats='.$seats.", note='".correct_sql_string($note)."', depart_place=".$depart[0].', depart_time='.$depart[1].' WHERE id='.$car['id']);
 		race_cars_back($id_zav, 'ok_edit_car');
 
 	case 'del_car':
@@ -150,8 +167,9 @@ switch ($action)
 			race_cars_back($id_zav, 'err_dup');
 		$user_sql = ($who[0] !== null) ? (string)$who[0] : 'NULL';
 		$name_sql = ($who[1] !== null) ? "'".correct_sql_string($who[1])."'" : 'NULL';
-		query_db('INSERT INTO '.TBL_RACE_CAR_PEOPLE.' (id_car, id_user, name, id_added_by) VALUES ('
-			.$car['id'].', '.$user_sql.', '.$name_sql.', '.$uid.')');
+		$note = race_cars_person_note();
+		query_db('INSERT INTO '.TBL_RACE_CAR_PEOPLE.' (id_car, id_user, name, note, id_added_by) VALUES ('
+			.$car['id'].', '.$user_sql.', '.$name_sql.", '".correct_sql_string($note)."', ".$uid.')');
 		race_cars_back($id_zav, 'ok_enrol');
 
 	case 'unenrol':
@@ -166,6 +184,23 @@ switch ($action)
 						race_cars_back($id_zav, 'err_perm');
 					query_db('DELETE FROM '.TBL_RACE_CAR_PEOPLE.' WHERE id='.$id_person);
 					race_cars_back($id_zav, 'ok_unenrol');
+				}
+			}
+		}
+		race_cars_back($id_zav, 'err_input');
+
+	case 'set_person_note':
+		$id_person = (int)($_POST['id_person'] ?? 0);
+		foreach ($cars as $car)
+		{
+			foreach ($car['people'] as $person)
+			{
+				if ($person['id'] === $id_person)
+				{
+					if (!race_cars_can_remove_person($race, $car, $person))
+						race_cars_back($id_zav, 'err_perm');
+					query_db('UPDATE '.TBL_RACE_CAR_PEOPLE." SET note='".correct_sql_string(race_cars_person_note())."' WHERE id=".$id_person);
+					race_cars_back($id_zav, 'ok_person_note');
 				}
 			}
 		}

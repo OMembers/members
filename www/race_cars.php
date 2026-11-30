@@ -28,6 +28,7 @@ $cars_messages = [
 	'ok_unenrol' => 'Zápis byl odebrán.',
 	'ok_km' => 'Počet km byl uložen.',
 	'ok_rate' => 'Sazba byla uložena.',
+	'ok_person_note' => 'Poznámka byla uložena.',
 	'err_closed' => 'Přihlášky jsou uzavřeny, auta už nelze měnit.',
 	'err_perm' => 'Na tuto akci nemáte oprávnění.',
 	'err_dup' => 'Člen už je na této akci v některém autě.',
@@ -94,6 +95,15 @@ function hidden_fields(string $action, int $id_zav)
 	return '<input type="hidden" name="action" value="'.race_cars_h($action).'"><input type="hidden" name="id_zav" value="'.$id_zav.'">';
 }
 
+// Departure inputs (place, date, time) for the add/edit car forms.
+function depart_fields(string $place, ?int $time, int $race_date)
+{
+	$date = date('Y-m-d', ($time !== null) ? $time : $race_date);
+	return 'Odjezd odkud: <input type="text" name="depart_place" maxlength="100" value="'.race_cars_h($place).'" size="14"> '
+		.'kdy: <input type="date" name="depart_date" value="'.$date.'"> '
+		.'<input type="time" name="depart_time" value="'.(($time !== null) ? date('H:i', $time) : '').'">';
+}
+
 echo '<h3>'.race_cars_h($race['nazev']).' ('.Date2String($race['datum']).')</h3>';
 ?>
 <BUTTON onclick="javascript:close_popup();">Zavři</BUTTON>
@@ -145,7 +155,7 @@ if (count($cars) == 0)
 else
 {
 	echo '<table id="cars" class="ctmc" cellspacing="0" cellpadding="3" border="1">';
-	echo '<tr><th>Řidič</th><th>Obsazeno</th><th>Km</th><th>Poznámka</th><th>Lidé</th>'.($can_write ? '<th>Zápis</th>' : '').'</tr>';
+	echo '<tr><th>Řidič</th><th>Odjezd</th><th>Obsazeno</th><th>Km</th><th>Poznámka</th><th>Lidé</th>'.($can_write ? '<th>Zápis</th>' : '').'</tr>';
 	foreach ($cars as $car)
 	{
 		$occupied = count($car['people']);
@@ -156,13 +166,15 @@ else
 			echo '<form class="edit-car" method="post" action="race_cars_exc.php">'.hidden_fields('edit_car', $id_zav)
 				.'<input type="hidden" name="id_car" value="'.$car['id'].'">'
 				.'Míst: <input type="number" name="seats" min="1" max="8" value="'.$car['seats'].'" style="width:3em"> '
-				.'Pozn.: <input type="text" name="note" maxlength="255" value="'.race_cars_h($car['note']).'" size="12"> '
+				.'Pozn.: <input type="text" name="note" maxlength="255" value="'.race_cars_h($car['note']).'" size="12"><br>'
+				.depart_fields($car['depart_place'], $car['depart_time'], (int)$race['datum']).' '
 				.'<button type="submit">Upravit</button></form>';
 			echo '<form class="del-car" method="post" action="race_cars_exc.php" onsubmit="return confirm(\'Smazat auto i se zápisy?\');">'
 				.hidden_fields('del_car', $id_zav).'<input type="hidden" name="id_car" value="'.$car['id'].'">'
 				.'<button type="submit">Smazat auto</button></form>';
 		}
 		echo '</td>';
+		echo '<td class="car-depart">'.race_cars_h(race_cars_format_depart($car['depart_time'], $car['depart_place'])).'</td>';
 		echo '<td class="car-occupancy">'.$occupied.'/'.$car['seats'].'</td>';
 		echo '<td class="car-km">';
 		if (race_cars_can_set_car_km($race, $car))
@@ -178,8 +190,14 @@ else
 		foreach ($car['people'] as $person)
 		{
 			echo '<li data-person-id="'.$person['id'].'">'.race_cars_h($person['label']).($person['user'] === null ? ' <i>(host)</i>' : '');
+			if ($person['note'] !== '')
+				echo ' – <i class="person-note">'.race_cars_h($person['note']).'</i>';
 			if ($can_write && race_cars_can_remove_person($race, $car, $person))
 			{
+				echo ' <form class="set-person-note" method="post" action="race_cars_exc.php" style="display:inline">'
+					.hidden_fields('set_person_note', $id_zav).'<input type="hidden" name="id_person" value="'.$person['id'].'">'
+					.'<input type="text" name="note" maxlength="255" value="'.race_cars_h($person['note']).'" placeholder="Poznámka" size="10">'
+					.'<button type="submit" title="Uložit poznámku">&#x2714;</button></form>';
 				echo ' <form class="unenrol" method="post" action="race_cars_exc.php" style="display:inline">'
 					.hidden_fields('unenrol', $id_zav).'<input type="hidden" name="id_person" value="'.$person['id'].'">'
 					.'<button type="submit" title="Odepsat">&#x2716;</button></form>';
@@ -194,13 +212,13 @@ else
 			{
 				$car_field = '<input type="hidden" name="id_car" value="'.$car['id'].'">';
 				echo '<form class="enrol-self" method="post" action="race_cars_exc.php">'.hidden_fields('enrol', $id_zav).$car_field
-					.'<input type="hidden" name="who" value="self"><button type="submit">Zapsat se</button></form>';
+					.'<input type="hidden" name="who" value="self"><input type="text" name="note" maxlength="255" placeholder="Poznámka" size="10"> <button type="submit">Zapsat se</button></form>';
 				echo '<form class="enrol-member" method="post" action="race_cars_exc.php">'.hidden_fields('enrol', $id_zav).$car_field
 					.'<input type="hidden" name="who" value="member"><select name="id_user">'.member_options($members).'</select> '
-					.'<button type="submit">Zapsat člena</button></form>';
+					.'<input type="text" name="note" maxlength="255" placeholder="Poznámka" size="10"> <button type="submit">Zapsat člena</button></form>';
 				echo '<form class="enrol-ext" method="post" action="race_cars_exc.php">'.hidden_fields('enrol', $id_zav).$car_field
 					.'<input type="hidden" name="who" value="ext"><input type="text" name="name" maxlength="100" placeholder="Jméno hosta" size="14"> '
-					.'<button type="submit">Zapsat hosta</button></form>';
+					.'<input type="text" name="note" maxlength="255" placeholder="Poznámka" size="10"> <button type="submit">Zapsat hosta</button></form>';
 			}
 			else
 				echo 'Plné';
@@ -225,6 +243,8 @@ if ($can_write)
 </select> <input type="text" name="driver_name" maxlength="100" placeholder="Jméno hosta" size="16"></td></tr>
 <tr><td>Volných míst (bez řidiče):</td><td><input type="number" name="seats" min="1" max="8" value="4"></td></tr>
 <tr><td>Poznámka:</td><td><input type="text" name="note" maxlength="255" size="30"></td></tr>
+<tr><td>Odjezd odkud:</td><td><input type="text" name="depart_place" maxlength="100" size="30"></td></tr>
+<tr><td>Odjezd kdy:</td><td><input type="date" name="depart_date" value="<?=date('Y-m-d', (int)$race['datum'])?>"> <input type="time" name="depart_time"> <small>(bez času se neuloží)</small></td></tr>
 </table>
 <button type="submit">Vypsat auto</button>
 </form>
