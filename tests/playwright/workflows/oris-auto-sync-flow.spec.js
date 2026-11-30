@@ -12,6 +12,7 @@
 // target this spec's own ORIS IDs and mail recipients, never global totals.
 // The ORIS-down cron test lives in oris-connector-errors.spec.js (serial suite), since
 // switching the mock to service_down would break ORIS specs running in parallel here.
+const fs = require('node:fs');
 const { test, expect } = require('@playwright/test');
 const { loginAs } = require('../helpers/browser');
 const {
@@ -26,6 +27,7 @@ const {
   insertMailSubscriber,
   mailpitMessagesTo,
   runCron,
+  SEEDING_MARKER,
   waitForMailTo,
 } = require('../helpers/oris-sync');
 const { addUtcDays, createWorkflowRun } = require('../helpers/workflow-runtime');
@@ -78,7 +80,8 @@ test.describe('ORIS automatic race sync', () => {
     state.subA = `oris-sync-a-${state.runId}@example.test`;
 
     const [[{ cnt }]] = await db.execute('SELECT COUNT(*) AS cnt FROM tst_zavod WHERE oris_version IS NOT NULL');
-    state.fresh = Number(cnt) === 0;
+    // Fresh = never synced and no unfinished seeding (marker) left by another run.
+    state.fresh = Number(cnt) === 0 && !fs.existsSync(SEEDING_MARKER);
 
     await setOrisMockSettings(request, { eventListUpstream: false });
 
@@ -127,10 +130,12 @@ test.describe('ORIS automatic race sync', () => {
   });
 
   test('first run is silent and sends one seeding email', async ({ request }) => {
-    test.skip(!state.fresh, 'Needs a fresh DB with no race carrying oris_version; run this spec first on a new stack (down -v, up -d --build).');
+    test.skip(!state.fresh, 'Needs a fresh DB with no race carrying oris_version and no seeding marker; run this spec first on a new stack (down -v, up -d --build).');
 
     expect(state.sync1.seeded).toBe(true);
+    expect(state.sync1.seedingCompleted).toBe(true);
     expect(state.sync1.added).toBeGreaterThanOrEqual(4);
+    expect(state.sync1.seededTotal).toBe(state.sync1.added);
 
     // _cron_.php clears all modify flags after mailing, so silence is observed in the mail:
     // a flagged race would reach this active_ch subscriber in a "Přidáno" digest. Digests about
@@ -147,7 +152,7 @@ test.describe('ORIS automatic race sync', () => {
     const lines = seeding.text.split(/\r?\n/);
     const match = lines[0].match(/^Importováno (\d+) závodů z ORISu/);
     expect(match).not.toBeNull();
-    expect(Number(match[1])).toBe(state.sync1.added);
+    expect(Number(match[1])).toBe(state.sync1.seededTotal);
     expect(lines[1]).toMatch(/^https?:\/\//);
     expect(seeding.text).not.toContain('Přidáno do kalendáře');
   });

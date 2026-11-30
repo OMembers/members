@@ -234,7 +234,7 @@ if (!empty($g_oris_auto_sync))
 	try
 	{
 		require_once(dirname(__FILE__) . '/cron_oris_sync.php');
-		$oris_sync = cron_oris_sync();
+		$oris_sync = cron_oris_sync(true);
 		$oris_sync_summary = cron_oris_sync_summary($oris_sync);
 		echo($oris_sync_summary."<br>\n");
 		$logme->writeline($oris_sync_summary);
@@ -535,10 +535,10 @@ if (mysqli_num_rows($vysledek_m) > 0)
 	// test
 }
 
-// Prvni beh synchronizace z ORIS je tichy (bez priznaku zmen) - misto souhrnu jeden informacni email
-if ($oris_sync !== null && $oris_sync['seeded'] && $oris_sync['added'] > 0)
+// Seeding (prvni synchronizace z ORIS, i pres vice neukoncenych behu) je tichy - po dokonceni z cronu jeden informacni email
+if ($oris_sync !== null && $oris_sync['seeding_completed'] && $oris_sync['seeded_total'] > 0)
 {
-	$seed_msg = 'Importováno '.$oris_sync['added'].' závodů z ORISu'.EMAIL_ENDL.$g_baseadr.EMAIL_ENDL;
+	$seed_msg = 'Importováno '.$oris_sync['seeded_total'].' závodů z ORISu'.EMAIL_ENDL.$g_baseadr.EMAIL_ENDL;
 	$seed_sent = array();
 	$vysledek_s = query_db('SELECT DISTINCT email FROM '.TBL_MAILINFO." WHERE email <> ''");
 	if ($vysledek_s != FALSE)

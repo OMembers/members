@@ -1,3 +1,4 @@
+const fs = require('node:fs');
 const { test, expect } = require('@playwright/test');
 const { TEST_USERS } = require('./constants/users');
 const {
@@ -30,12 +31,19 @@ const {
 } = require('./helpers/oris-race-workflow');
 const { createWorkflowRun } = require('./helpers/workflow-runtime');
 const {
+  SEEDING_MARKER,
   connectMembersDb,
   insertMailSubscriber,
+  mailpitMessagesTo,
   runCron,
   todayUnix,
   waitForMailTo,
 } = require('./helpers/oris-sync');
+
+// A date inside the ORIS sync window (today .. +$g_oris_sync_days_ahead).
+function syncWindowDate(days) {
+  return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+}
 
 const CLIENT_ERROR_CODES = [400, 401, 403, 404, 429];
 const TRANSIENT_FAILURES = [
@@ -353,6 +361,96 @@ test.describe('Oris Connector Errors', () => {
         await db.execute('DELETE FROM tst_zavod WHERE id = ?', [raceId]);
       }
       await db.end();
+    }
+  });
+
+  // Seeding is sticky (#78): button runs and aborted cron runs keep it silent; the first
+  // completed cron run mails once with the cumulative count. The marker file forces a seeding
+  // state on a DB that was synced before.
+  test('seeding stays silent across button and aborted runs and mails once on completion', async ({ page, request }) => {
+    const db = await connectMembersDb();
+    const subscriber = `oris-seeding-${state.runId}@example.test`;
+    const names = { first: `ORIS seeding button ${state.runId}`, second: `ORIS seeding cron ${state.runId}` };
+    const ids = {};
+    const raceRow = async (orisId) => (await db.execute('SELECT id, modify_flag FROM tst_zavod WHERE ext_id = ?', [orisId]))[0];
+    const marker = () => (fs.existsSync(SEEDING_MARKER) ? fs.readFileSync(SEEDING_MARKER, 'utf8').trim() : null);
+    try {
+      fs.writeFileSync(SEEDING_MARKER, '0');
+      await insertMailSubscriber(db, subscriber, { active_ch: 1, ch_data: 7 });
+      await setOrisMockSettings(request, { mode: 'normal', eventListUpstream: false });
+      ids.first = String((await createOrisMockRace(request, { name: names.first, levelId: 'OŽ', regionIds: 'JM', date: syncWindowDate(70) })).race.ID);
+
+      // 1. Button run: imports silently, keeps seeding open, never mails.
+      await loginAs(page, 'registrar');
+      await page.goto('./race_imports_sync_exc.php');
+      await Promise.all([
+        page.waitForURL(/race_imports_sync_exc\.php/),
+        page.getByRole('button', { name: 'Synchronizovat teď' }).click(),
+      ]);
+      await expect(page.locator('body')).toContainText('Přidáno:');
+      const buttonAdded = Number((await page.locator('body').textContent()).match(/Přidáno:\s*(\d+)/)[1]);
+      expect(buttonAdded).toBeGreaterThanOrEqual(1);
+      const [first] = await raceRow(ids.first);
+      expect(first.modify_flag).toBe(0);
+      expect(marker()).toBe(String(buttonAdded));
+
+      // 2. Aborted cron run (ORIS down): seeding stays open, no seeding email.
+      await setOrisMockSettings(request, { mode: 'service_down', forceStatusCode: 503 });
+      const aborted = (await runCron(request)).sync;
+      expect(aborted.seeded).toBe(true);
+      expect(aborted.aborted).toBe(true);
+      expect(aborted.seedingCompleted).toBe(false);
+      expect(marker()).toBe(String(buttonAdded));
+      await setOrisMockSettings(request, { mode: 'normal', eventListUpstream: false });
+
+      // 3. Completed cron run: still silent, ends seeding, one email with the cumulative count.
+      ids.second = String((await createOrisMockRace(request, { name: names.second, levelId: 'OŽ', regionIds: 'JM', date: syncWindowDate(71) })).race.ID);
+      const done = (await runCron(request)).sync;
+      expect(done.seeded).toBe(true);
+      expect(done.aborted).toBe(false);
+      expect(done.seedingCompleted).toBe(true);
+      expect(done.seededTotal).toBe(buttonAdded + done.added);
+      expect(marker()).toBeNull();
+      expect(await raceRow(ids.second)).toHaveLength(1);
+
+      const seeding = await waitForMailTo(request, subscriber, (m) => m.text.includes('z ORISu'));
+      expect(seeding.text.split(/\r?\n/)[0]).toBe(`Importováno ${done.seededTotal} závodů z ORISu`);
+      const all = await mailpitMessagesTo(request, subscriber);
+      expect(all.filter((m) => m.text.includes('z ORISu'))).toHaveLength(1);
+      for (const message of all) {
+        expect(message.text).not.toContain(names.first);
+        expect(message.text).not.toContain(names.second);
+      }
+    } finally {
+      if (fs.existsSync(SEEDING_MARKER)) {
+        fs.unlinkSync(SEEDING_MARKER);
+      }
+      await setOrisMockSettings(request, { mode: 'normal', eventListUpstream: true });
+      await db.execute('DELETE FROM tst_xmailinfo WHERE email = ?', [subscriber]);
+      await db.end();
+    }
+  });
+
+  test('ORIS sync refuses to start while another run holds the lock', async ({ page, request }) => {
+    const holder = await connectMembersDb();
+    try {
+      const [[{ got }]] = await holder.execute("SELECT GET_LOCK('members_oris_sync', 0) AS got");
+      expect(got).toBe(1);
+
+      await loginAs(page, 'registrar');
+      await page.goto('./race_imports_sync_exc.php');
+      await Promise.all([
+        page.waitForURL(/race_imports_sync_exc\.php/),
+        page.getByRole('button', { name: 'Synchronizovat teď' }).click(),
+      ]);
+      await expect(page.locator('body')).toContainText('Synchronizace už běží');
+
+      const { sync } = await runCron(request);
+      expect(sync.aborted).toBe(true);
+      expect(sync.errors).toBe(1);
+    } finally {
+      await holder.execute("SELECT RELEASE_LOCK('members_oris_sync')");
+      await holder.end();
     }
   });
 

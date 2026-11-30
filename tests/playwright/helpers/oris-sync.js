@@ -2,6 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const mysql = require('mysql2/promise');
 
+// Unfinished-seeding marker written by www/cron_oris_sync.php (www/logs is shared with PHP in the container).
+const SEEDING_MARKER = path.join(__dirname, '../../../www/logs/oris_sync_seeding');
 const MAILPIT_BASE_URL = process.env.MAILPIT_URL || 'http://mailpit:8025';
 const CFG_FILE = path.join(__dirname, '../../../www/cfg/_cfg.php');
 
@@ -35,6 +37,8 @@ function parseSyncLine(text) {
     errors: Number(match[4]),
     seeded: match[5] === '1',
     aborted: match[6] === '1',
+    seedingCompleted: /seeding_completed=1/.test(match.input),
+    seededTotal: Number((String(match.input).match(/seeded_total=(\d+)/) || [0, 0])[1]),
   };
 }
 
@@ -111,6 +115,7 @@ function todayUnix() {
 }
 
 module.exports = {
+  SEEDING_MARKER,
   connectMembersDb,
   insertMailSubscriber,
   mailpitMessagesTo,

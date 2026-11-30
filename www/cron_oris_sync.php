@@ -11,6 +11,9 @@ if (!defined('__HIDE_TEST__')) exit;
  * never writes transport, ubytovani or visibility of an existing race.
  */
 
+// connectors.php loads ./cfg/_cfg.php relative to cwd when the config is missing; load it cwd-safe first.
+if (!isset($g_external_is_connector))
+	require_once dirname(__FILE__) . '/cfg/_cfg.php';
 require_once dirname(__FILE__) . '/connectors.php';
 require_once dirname(__FILE__) . '/url.inc.php';
 require_once dirname(__FILE__) . '/lib/race_visibility.php';
@@ -31,6 +34,8 @@ function cron_oris_sync_empty_result(): array {
 		'errors' => [],
 		'seeded' => false,
 		'aborted' => false,
+		'seeding_completed' => false,
+		'seeded_total' => 0,
 		'pending' => ['ok' => 0, 'failed' => 0],
 	];
 }
@@ -44,28 +49,83 @@ function cron_oris_sync_summary(array $result): string {
 		.' seeded='.($result['seeded'] ? 1 : 0)
 		.' aborted='.($result['aborted'] ? 1 : 0)
 		.' pending_ok='.$result['pending']['ok']
-		.' pending_failed='.$result['pending']['failed'];
+		.' pending_failed='.$result['pending']['failed']
+		.' seeding_completed='.($result['seeding_completed'] ? 1 : 0)
+		.' seeded_total='.$result['seeded_total'];
 }
 
-function cron_oris_sync(): array {
+/** Marker of an unfinished seeding (first) run; content = races added during seeding so far. */
+function cron_oris_sync_seeding_file(): string {
+	return dirname(__FILE__) . '/logs/oris_sync_seeding';
+}
+
+function cron_oris_sync_seeding_count(): int {
+	$content = @file_get_contents(cron_oris_sync_seeding_file());
+	return ($content === false) ? 0 : max(0, (int)trim($content));
+}
+
+/** Seeding = no race has oris_version yet (written only by this sync) or an unfinished seeding marker exists. */
+function cron_oris_sync_is_seeding(): bool {
+	if (file_exists(cron_oris_sync_seeding_file()))
+		return true;
+	$res = query_db('SELECT COUNT(*) AS cnt FROM '.TBL_RACE.' WHERE oris_version IS NOT NULL');
+	if ($res === false)
+		throw new RuntimeException('Cannot read race table.');
+	$row = mysqli_fetch_assoc($res);
+	return ((int)$row['cnt'] === 0);
+}
+
+/**
+ * @param bool $fromCron true only for _cron_.php: a completed (not aborted) cron run ends seeding
+ *                       and the caller then sends the seeding email (seeding_completed, seeded_total).
+ */
+function cron_oris_sync(bool $fromCron = false): array {
 	global $g_oris_auto_sync;
 
 	$result = cron_oris_sync_empty_result();
 	if (empty($g_oris_auto_sync))
 		return $result;
 
+	// One run at a time (cron vs. button): a parallel run could insert the same race twice.
+	$lockRes = query_db("SELECT GET_LOCK('members_oris_sync', 0) AS l");
+	$lockRow = ($lockRes !== false) ? mysqli_fetch_assoc($lockRes) : null;
+	if ($lockRow === null || (int)$lockRow['l'] !== 1) {
+		$result['errors'][] = 'Synchronizace už běží';
+		$result['aborted'] = true;
+		cron_oris_sync_log('Another ORIS sync run holds the lock, skipping. '.cron_oris_sync_summary($result));
+		return $result;
+	}
+
 	// lib/oris_sync.inc.php (pending entry flush) uses cwd-relative includes; cron may run from CLI elsewhere.
 	$oldCwd = getcwd();
 	@chdir(dirname(__FILE__));
 	try {
-		cron_oris_sync_run($result);
-	} catch (Throwable $e) {
-		$result['errors'][] = 'Neočekávaná chyba: '.$e->getMessage();
-		$result['aborted'] = true;
-		cron_oris_sync_log('Error: unexpected '.get_class($e).': '.$e->getMessage());
+		try {
+			$result['seeded'] = cron_oris_sync_is_seeding();
+			if ($result['seeded'] && !file_exists(cron_oris_sync_seeding_file()))
+				@file_put_contents(cron_oris_sync_seeding_file(), '0');
+			cron_oris_sync_run($result);
+		} catch (Throwable $e) {
+			$result['errors'][] = 'Neočekávaná chyba: '.$e->getMessage();
+			$result['aborted'] = true;
+			cron_oris_sync_log('Error: unexpected '.get_class($e).': '.$e->getMessage());
+		}
+
+		if ($result['seeded']) {
+			$total = cron_oris_sync_seeding_count() + $result['added'];
+			$result['seeded_total'] = $total;
+			if ($fromCron && !$result['aborted']) {
+				@unlink(cron_oris_sync_seeding_file());
+				$result['seeding_completed'] = true;
+				cron_oris_sync_log('Seeding completed, '.$total.' races imported.');
+			} else {
+				@file_put_contents(cron_oris_sync_seeding_file(), (string)$total);
+			}
+		}
 	} finally {
 		if ($oldCwd !== false)
 			@chdir($oldCwd);
+		query_db("SELECT RELEASE_LOCK('members_oris_sync')");
 	}
 
 	cron_oris_sync_log(cron_oris_sync_summary($result));
@@ -97,13 +157,6 @@ function cron_oris_sync_run(array &$result): void {
 		return;
 	}
 
-	// Seeding = first run ever: oris_version is written only by this sync.
-	$res = query_db('SELECT COUNT(*) AS cnt FROM '.TBL_RACE.' WHERE oris_version IS NOT NULL');
-	if ($res === false)
-		throw new RuntimeException('Cannot read race table.');
-	$row = mysqli_fetch_assoc($res);
-	$result['seeded'] = ((int)$row['cnt'] === 0);
-
 	$today = GetCurrentDate();
 	$from = date('Y-m-d', $today);
 	$to = date('Y-m-d', strtotime('+'.$daysAhead.' days', $today));
@@ -129,13 +182,16 @@ function cron_oris_sync_run(array &$result): void {
 	$accDefault = $g_external_race_accommodation_default ?? $g_race_accommodation_default ?? 0;
 	$addedFlag = $result['seeded'] ? 0 : (int)$g_modify_flag[1]['id'];
 
+	// Built from the full list so a budget abort does not report unreached races as missing.
 	$listed = [];
+	foreach ($list as $item)
+		$listed[trim((string)$item['id'])] = true;
+
 	foreach ($list as $item) {
 		$extId = trim((string)$item['id']);
 		$version = (string)$item['version'];
 		if ($extId === '')
 			continue;
-		$listed[$extId] = true;
 
 		if (microtime(true) - $startedAt > $budget) {
 			$result['aborted'] = true;
