@@ -6,17 +6,26 @@ function RaceDeadlineTimestamp($value): int
     return (int)$value;
 }
 
-function ParseOrisDeadline($value): int
+function ParseOptionalDate($value): int
 {
     if (empty($value)) return 0;
     try {
         $date = new DateTimeImmutable($value, new DateTimeZone('Europe/Prague'));
         $errors = DateTimeImmutable::getLastErrors();
-        if ($errors && ($errors['warning_count'] || $errors['error_count'])) throw new InvalidArgumentException('Invalid ORIS date');
+        if ($errors && ($errors['warning_count'] || $errors['error_count'])) throw new InvalidArgumentException('Invalid date');
         return $date->getTimestamp();
     } catch (Exception $e) {
-        throw new InvalidArgumentException('Neplatný termín ORIS.');
+        throw new InvalidArgumentException('Neplatný termín externího systému.');
     }
+}
+
+// Use the exact external deadline when configured; otherwise preserve the legacy calendar-day cutoff.
+function RegistrationDeadline($value): int
+{
+    $timestamp = (int)$value;
+    if (!$timestamp || !empty($GLOBALS['g_external_is_exact_registration_deadline'])) return $timestamp;
+    $date = (new DateTimeImmutable('@'.$timestamp))->setTimezone(new DateTimeZone('Europe/Prague'));
+    return $date->setTime(0, 0)->modify('-1 day')->getTimestamp() + 25 * 3600;
 }
 
 function ParseRaceDeadline($value): int

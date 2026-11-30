@@ -1,14 +1,20 @@
 <?php
 require_once __DIR__.'/../../www/lib/race_deadlines.php';
 function check($condition, $message) { if (!$condition) throw new RuntimeException($message); }
-$cutoff = ParseOrisDeadline('2030-07-05 17:23:45');
+$cutoff = ParseOptionalDate('2030-07-05 17:23:45');
+$legacyCutoff = (new DateTimeImmutable('2030-07-04 00:00:00', new DateTimeZone('Europe/Prague')))->getTimestamp() + 25 * 3600;
+check(RegistrationDeadline($cutoff) === $legacyCutoff, 'Default ORIS cutoff must preserve legacy calendar-day behavior');
+$GLOBALS['g_external_is_exact_registration_deadline'] = true;
+check(RegistrationDeadline($cutoff) === $cutoff, 'Exact ORIS cutoff');
+check(RegistrationDeadline(0) === 0, 'Empty ORIS cutoff');
+unset($GLOBALS['g_external_is_exact_registration_deadline']);
 $race = ['datum' => strtotime('2030-07-10 UTC'), 'prihlasky' => 1, 'prihlasky1' => $cutoff,
     'transport' => 3, 'ubytovani' => 1, 'transport_do' => null, 'ubytovani_do' => null];
 foreach (['UTC', 'America/Los_Angeles', 'Asia/Tokyo', 'Europe/Prague'] as $zone) {
     date_default_timezone_set($zone);
-    check(ParseOrisDeadline('2030-07-05 17:23:45') === $cutoff, 'ORIS parsing depends on PHP timezone');
-    check(ParseOrisDeadline('2030-07-05T17:23:45+02:00') === $cutoff, 'Explicit offset lost');
-    check(ParseOrisDeadline('2030-01-05 17:23:45') === strtotime('2030-01-05T16:23:45Z'), 'Winter offset');
+    check(ParseOptionalDate('2030-07-05 17:23:45') === $cutoff, 'ORIS parsing depends on PHP timezone');
+    check(ParseOptionalDate('2030-07-05T17:23:45+02:00') === $cutoff, 'Explicit offset lost');
+    check(ParseOptionalDate('2030-01-05 17:23:45') === strtotime('2030-01-05T16:23:45Z'), 'Winter offset');
     check(ParseRaceDeadline('05.07.2030 17:23:45') === $cutoff, 'Editor round trip');
     check(FormatRaceDeadline($cutoff) === '05.07.2030 17:23:45', 'Display zone');
     check(RaceRegistrationTerm($race, $cutoff-1) === 1, 'Before registration cutoff');
@@ -82,6 +88,9 @@ $existing = ['datum'=>0, 'datum2'=>0, 'prihlasky'=>5,
     'prihlasky1'=>$cutoff, 'prihlasky2'=>$cutoff, 'prihlasky3'=>$cutoff, 'prihlasky4'=>$cutoff, 'prihlasky5'=>$cutoff,
     'modify_flag'=>0, 'cancelled'=>0, 'transport_do'=>$cutoff-100, 'ubytovani_do'=>null];
 $dto = new RaceDTO(['datum'=>(string)($cutoff+864000), 'prihlasky'=>$cutoff, 'prihlasky1'=>$cutoff+60, 'prihlasky2'=>$cutoff+120, 'typ'=>1]);
+$legacyUpdates = createRaceUpdateMap($dto, $existing, [['id'=>1,'enum'=>'ob']]);
+check($legacyUpdates['prihlasky1'] === $legacyCutoff, 'External refresh uses legacy cutoff by default');
+$GLOBALS['g_external_is_exact_registration_deadline'] = true;
 $updates = createRaceUpdateMap($dto, $existing, [['id'=>1,'enum'=>'ob']]);
 check($updates['prihlasky1'] === $cutoff && $updates['prihlasky2'] === $cutoff+60 && $updates['prihlasky3'] === $cutoff+120, 'ORIS exact refresh timestamps');
 check($updates['prihlasky4'] === $cutoff && $updates['prihlasky5'] === $cutoff, 'Local terms must remain unchanged');
@@ -129,15 +138,15 @@ foreach (['EntryDate1', 'EntryDate2', 'EntryDate3'] as $field) {
 }
 echo "ORIS connector deadline failure tests passed\n";
 
-$autumnFirst = ParseOrisDeadline('2030-10-27T02:30:00+02:00');
-$autumnSecond = ParseOrisDeadline('2030-10-27T02:30:00+01:00');
+$autumnFirst = ParseOptionalDate('2030-10-27T02:30:00+02:00');
+$autumnSecond = ParseOptionalDate('2030-10-27T02:30:00+01:00');
 foreach ([$autumnFirst, $autumnSecond] as $instant) {
     $stored = ['prihlasky1'=>$instant, 'transport_do'=>$instant];
     $values = RaceDeadlineFormValues(['prihlasky1'=>FormatRaceDeadline($instant), 'transport_do'=>FormatRaceDeadline($instant)], $stored);
     check($values['prihlasky1'] === $instant && $values['transport_do'] === $instant, 'Repeated autumn time must round trip unchanged');
 }
 echo "Autumn round-trip tests passed\n";
-$sameDay = ['datum'=>ParseOrisDeadline('2030-07-05 00:00:00'), 'prihlasky'=>1, 'prihlasky1'=>$cutoff];
+$sameDay = ['datum'=>ParseOptionalDate('2030-07-05 00:00:00'), 'prihlasky'=>1, 'prihlasky1'=>$cutoff];
 check(RaceRegistrationTerm($sameDay, $cutoff-1) === 1, 'An exact race-day deadline must not close at midnight');
 check(RaceRegistrationTerm($sameDay, $cutoff) === 0, 'Exact race-day deadline closes at its timestamp');
 echo "Race-day deadline tests passed\n";
