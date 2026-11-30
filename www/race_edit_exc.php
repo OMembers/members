@@ -25,12 +25,14 @@ $accommodation = $_REQUEST['accommodation'] ?? null;
 $kapacita = $_REQUEST['kapacita'] ?? null;
 $cancelled = $_REQUEST['cancelled'] ?? null;
 $entryStart = $_REQUEST['entryStart'] ?? null;
+$visibility = $_REQUEST['visibility'] ?? null;
 
 require_once ("./connect.inc.php");
 require_once ("./sess.inc.php");
 require_once ("./common.inc.php");
 require_once ("./common_race.inc.php");
 require_once ('./url.inc.php');
+require_once ('./lib/race_visibility.php');
 
 if (!IsLoggedRegistrator())
 {
@@ -128,7 +130,12 @@ else
 	$entryStart = EntryStart2Sql($entryStart);
 	$entry_start_val = ($entryStart !== '') ? "'".correct_sql_string($entryStart)."'" : "NULL";
 
-	$result=query_db("UPDATE ".TBL_RACE." SET ext_id='$ext_id', datum='$datum', datum2='$datum2', nazev='$nazev', misto='$misto', typ0='$typ0', typ='$typ', zebricek='$zebricek2', ranking='$ranking', prihlasky='$prihlasky', odkaz='$odkaz', prihlasky1='$prihlasky1', prihlasky2='$prihlasky2', prihlasky3='$prihlasky3', prihlasky4='$prihlasky4', prihlasky5='$prihlasky5', etap='$etap', poznamka='$poznamka', oddil='$oddil', modify_flag='$modify_flag', transport='$transport',  ubytovani='$accommodation', kapacita=$kapacitaSql, cancelled='$cancelled', entry_start=$entry_start_val WHERE id='$id'")
+	// Per-race visibility override (#78): only when the feature is on and the field was posted.
+	$visibilitySql = '';
+	if (!empty($g_oris_auto_sync) && isset($visibility) && is_numeric($visibility))
+		$visibilitySql = ", visibility=".max(RV_SHOW_AUTO, min(RV_HIDE_ALWAYS, (int)$visibility));
+
+	$result=query_db("UPDATE ".TBL_RACE." SET ext_id='$ext_id', datum='$datum', datum2='$datum2', nazev='$nazev', misto='$misto', typ0='$typ0', typ='$typ', zebricek='$zebricek2', ranking='$ranking', prihlasky='$prihlasky', odkaz='$odkaz', prihlasky1='$prihlasky1', prihlasky2='$prihlasky2', prihlasky3='$prihlasky3', prihlasky4='$prihlasky4', prihlasky5='$prihlasky5', etap='$etap', poznamka='$poznamka', oddil='$oddil', modify_flag='$modify_flag', transport='$transport',  ubytovani='$accommodation', kapacita=$kapacitaSql, cancelled='$cancelled', entry_start=$entry_start_val$visibilitySql WHERE id='$id'")
 		or die("Chyba při provádění dotazu do databáze.");
 	if ($result == FALSE)
 		die ("Nepodařilo se změnit údaje o závodě.");
