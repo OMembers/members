@@ -81,6 +81,16 @@ curl -X POST http://127.0.0.1:10301/__testbench/api/settings \
   -d '{"clubUserListForbidden":true}'
 ```
 
+`eventListUpstream` (boolean, default `true`) controls whether `getEventList` merges the upstream ORIS list with stored mock races. Set it to `false` for a deterministic local-only list (reset restores `true`):
+
+```bash
+curl -X POST http://127.0.0.1:10301/__testbench/api/settings \
+  -H 'Content-Type: application/json' \
+  -d '{"eventListUpstream":false}'
+```
+
+`getEventList` also honours the `sport` query parameter (drops events whose `Sport.ID` differs), and stored races can carry `disciplineId` (composed as `Discipline: {ID}`). Stored races emit a `Version` that increments on every testbench update.
+
 Example service-down mode:
 
 ```bash
