@@ -29,6 +29,13 @@ const {
   readOrisRaceSummary,
 } = require('./helpers/oris-race-workflow');
 const { createWorkflowRun } = require('./helpers/workflow-runtime');
+const {
+  connectMembersDb,
+  insertMailSubscriber,
+  runCron,
+  todayUnix,
+  waitForMailTo,
+} = require('./helpers/oris-sync');
 
 const CLIENT_ERROR_CODES = [400, 401, 403, 404, 429];
 const TRANSIENT_FAILURES = [
@@ -313,6 +320,40 @@ test.describe('Oris Connector Errors', () => {
     await setOrisMockSettings(request, { mode: 'service_down', forceStatusCode: 503 });
 
     await expectRaceImportUnavailable(page, state);
+  });
+
+  // Automatic ORIS sync (#78): lives in this serial suite because service_down is global.
+  test('daily cron still sends deadline emails while the ORIS service is down', async ({ request }) => {
+    const db = await connectMembersDb();
+    const subscriber = `oris-down-cron-${state.runId}@example.test`;
+    const raceName = `ORIS down cron ${state.runId}`;
+    const daysBefore = 3;
+    let raceId;
+    try {
+      // Local race (no ORIS id) whose only deadline is exactly `daysbefore` days away.
+      const [insert] = await db.execute(
+        `INSERT INTO tst_zavod (datum, nazev, misto, typ, typ0, prihlasky, prihlasky1, kategorie, poznamka, vedouci, poslano, oddil, modify_flag)
+         VALUES (?, ?, 'Misto', 'ob', 'Z', 1, ?, '', '', 0, 0, 'ZBM', 0)`,
+        [todayUnix() + 10 * 86400, raceName, todayUnix() + daysBefore * 86400],
+      );
+      raceId = insert.insertId;
+      await insertMailSubscriber(db, subscriber, { active_tf: 1, daysbefore: daysBefore });
+
+      await setOrisMockSettings(request, { mode: 'service_down', forceStatusCode: 503 });
+      const { sync } = await runCron(request);
+      expect(sync).not.toBeNull();
+      expect(sync.aborted).toBe(true);
+
+      const mail = await waitForMailTo(request, subscriber, (m) => m.text.includes(raceName));
+      expect(mail.text).toContain('Blíží se jeden nebo více termínu přihlášek');
+    } finally {
+      await setOrisMockSettings(request, { mode: 'normal' });
+      await db.execute('DELETE FROM tst_xmailinfo WHERE email = ?', [subscriber]);
+      if (raceId) {
+        await db.execute('DELETE FROM tst_zavod WHERE id = ?', [raceId]);
+      }
+      await db.end();
+    }
   });
 
   test('race import recovers and creates the seeded race locally', async ({ page, request }) => {

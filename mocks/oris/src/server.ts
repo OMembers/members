@@ -949,6 +949,8 @@ function composeEvent(row: EventRow, classRows: EventClassRow[], upstreamEvent: 
   overlayValue(row.cancelled, (value) => { overlay.Cancelled = Number(value); });
 
   const merged = normalizeEventPayload(mergeJson(base, overlay));
+  // Regions is a set keyed Region_<ID>: a stored list replaces the base one instead of adding to it.
+  if (overlay.Regions !== undefined) merged.Regions = overlay.Regions;
   merged.Classes = composeClasses(merged.Classes, classRows);
   return merged;
 }

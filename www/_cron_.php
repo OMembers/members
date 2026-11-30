@@ -227,6 +227,26 @@ $curr_date = GetCurrentDate();
 
 $logme->writeline('Processing date: '.Date2String($curr_date));
 
+// Automaticka synchronizace zavodu z ORIS (#78) - pred generovanim emailu, at jsou nove zavody v souhrnu
+$oris_sync = null;
+if (!empty($g_oris_auto_sync))
+{
+	try
+	{
+		require_once(dirname(__FILE__) . '/cron_oris_sync.php');
+		$oris_sync = cron_oris_sync();
+		$oris_sync_summary = cron_oris_sync_summary($oris_sync);
+		echo($oris_sync_summary."<br>\n");
+		$logme->writeline($oris_sync_summary);
+	}
+	catch (Throwable $e)
+	{
+		$oris_sync = null;
+		echo("ORIS sync failed.<br>\n");
+		$logme->writeline('ORIS sync failed: '.$e->getMessage());
+	}
+}
+
 $d1 = $curr_date;
 $query_m='SELECT * FROM '.TBL_MAILINFO.' ORDER BY `id`';
 $query_r='SELECT * FROM '.TBL_RACE.' WHERE datum >= '.$curr_date.' AND (prihlasky > 0 OR modify_flag > 0) ORDER BY datum';
@@ -513,6 +533,30 @@ if (mysqli_num_rows($vysledek_m) > 0)
 	echo('</pre>');
 */	
 	// test
+}
+
+// Prvni beh synchronizace z ORIS je tichy (bez priznaku zmen) - misto souhrnu jeden informacni email
+if ($oris_sync !== null && $oris_sync['seeded'] && $oris_sync['added'] > 0)
+{
+	$seed_msg = 'Importováno '.$oris_sync['added'].' závodů z ORISu'.EMAIL_ENDL.$g_baseadr.EMAIL_ENDL;
+	$seed_sent = array();
+	$vysledek_s = query_db('SELECT DISTINCT email FROM '.TBL_MAILINFO." WHERE email <> ''");
+	if ($vysledek_s != FALSE)
+	{
+		while ($zaznam_s = mysqli_fetch_assoc($vysledek_s))
+		{
+			foreach (GetAllEmails($zaznam_s['email']) as $item)
+			{
+				$key = strtolower($item);
+				if (isset($seed_sent[$key]))
+					continue;
+				$seed_sent[$key] = true;
+				GenerateEmail($item,$seed_msg);
+				$cnt_send++;
+			}
+		}
+	}
+	$logme->writeline('ORIS seeding email sent to '.count($seed_sent).' addresses.');
 }
 
 if (!defined('_CRON_DEBUG_SEND_'))
