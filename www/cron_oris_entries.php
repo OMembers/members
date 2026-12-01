@@ -1,0 +1,233 @@
+<?php
+/**
+ * Automatic sending of waiting ORIS entries when ORIS entries open (#78).
+ *
+ * Members may sign up before ORIS entries open; such entries wait in members with
+ * sync_status = 'PENDING_CREATE'. This script sends them, one by one in sign-up order,
+ * shortly after the race's ORIS entry start and keeps retrying for a while, because
+ * popular races fill up within hours of opening.
+ *
+ * Cron setup (hosting scheduler), every 5-10 minutes, in addition to the daily _cron_.php:
+ *   https://<members url>/cron_oris_entries.php?secret=<$g_cron_secret>
+ * or from CLI:
+ *   php /path/to/members/www/cron_oris_entries.php
+ * A run waits for openings within $g_oris_entry_lookahead seconds (keep it at the cron
+ * interval + 2 minutes) and then retries for $g_oris_entry_retry_window seconds, so one
+ * HTTP request may take up to ~25 minutes; the script ignores client disconnects.
+ *
+ * Enabled only when $g_oris_auto_sync is true and $g_oris_club_key is set; otherwise
+ * it exits quietly. Log: logs/cron_oris_entries.txt
+ */
+if (!defined('__HIDE_TEST__'))
+	define('__HIDE_TEST__', '_KeAr_PHP_WEB_');
+
+// lib/oris_sync.inc.php and connect.inc.php use cwd-relative includes; cron may run from CLI elsewhere.
+chdir(dirname(__FILE__));
+
+require_once(dirname(__FILE__) . '/cfg/_globals.php');
+require_once(dirname(__FILE__) . '/connect.inc.php');
+
+if (php_sapi_name() !== 'cli') {
+	if (!isset($_GET['secret']) || $_GET['secret'] !== $g_cron_secret) {
+		http_response_code(403);
+		exit('Forbidden');
+	}
+}
+
+require_once(dirname(__FILE__) . '/common.inc.php');
+require_once(dirname(__FILE__) . '/version.inc.php');
+require_once(dirname(__FILE__) . '/lib/oris_sync.inc.php');
+
+if (!defined('EMAIL_ENDL'))
+	define('EMAIL_ENDL', "\n");
+
+function cron_oris_entries_log($msg) {
+	$log_file = dirname(__FILE__) . '/logs/cron_oris_entries.txt';
+	$timestamp = date('d.m.Y H:i:s');
+	@file_put_contents($log_file, "[$timestamp] $msg\n", FILE_APPEND);
+}
+
+/** Summary line used by the cron output, the log and the e2e tests. */
+function cron_oris_entries_summary(array $result): string {
+	return 'ORIS entries: races='.$result['races']
+		.' ok='.$result['ok']
+		.' failed='.$result['failed']
+		.' pending='.$result['pending']
+		.' locked='.($result['locked'] ? 1 : 0)
+		.' enabled='.($result['enabled'] ? 1 : 0);
+}
+
+/** Sleep until $until (unix time), keeping the DB connection alive on long waits. */
+function cron_oris_entries_sleep_until(int $until): void {
+	while (($left = $until - microtime(true)) > 0) {
+		if ($left > 30) {
+			sleep(30);
+			query_db('SELECT 1');
+		} else {
+			time_sleep_until((float)$until);
+		}
+	}
+}
+
+/** Races with waiting entries whose ORIS entries are open or open within the lookahead. */
+function cron_oris_entries_races(int $lookahead): array {
+	$sql = 'SELECT z.id, z.nazev, z.datum, z.entry_start FROM `'.TBL_RACE.'` z'
+		." WHERE z.ext_id IS NOT NULL AND z.ext_id <> '' AND z.cancelled = 0 AND z.datum >= ?"
+		.' AND EXISTS (SELECT 1 FROM `'.TBL_ZAVXUS."` x WHERE x.id_zavod = z.id AND x.sync_status = 'PENDING_CREATE')"
+		.' AND (z.entry_start IS NULL OR z.entry_start <= ?)'
+		.' ORDER BY z.entry_start, z.id';
+	$stmt = db_prepare($sql);
+	if ($stmt === false)
+		throw new RuntimeException('Cannot read race table.');
+	$res = db_execute(true, $stmt, 'is', [(int)GetCurrentDate(), date('Y-m-d H:i:s', time() + $lookahead)]);
+	if ($res === false)
+		throw new RuntimeException('Cannot read race table.');
+	return $res->fetch_all(MYSQLI_ASSOC);
+}
+
+function cron_oris_entries_pending_rows(int $raceId): array {
+	$stmt = db_prepare('SELECT * FROM `'.TBL_ZAVXUS."` WHERE id_zavod = ? AND sync_status = 'PENDING_CREATE' ORDER BY id");
+	if ($stmt === false)
+		return [];
+	return db_select($stmt, 'i', [$raceId]);
+}
+
+/**
+ * One pass over a race: sends its waiting entries in sign-up order (id ASC).
+ * Stops at the first "not open"/"queued" answer, since the rest would get the same one.
+ */
+function cron_oris_entries_pass(array $race, $service, bool $fromCron, array &$result): void {
+	foreach (cron_oris_entries_pending_rows((int)$race['id']) as $row) {
+		$res = processEntry($row, 'create', $service);
+		if ($res === true) {
+			$result['ok']++;
+		} elseif ($res === false) {
+			$result['failed']++;
+			cron_oris_entries_failure((int)$row['id'], $race, $fromCron);
+		} elseif ($res === 'not_open' || $res === 'queued') {
+			cron_oris_entries_log('Race id '.$race['id'].': entry id '.$row['id'].' '.$res.', retrying later.');
+			return;
+		}
+	}
+}
+
+/** Failure email to the member and the registrators, when the entry definitely failed. */
+function cron_oris_entries_failure(int $entryId, array $race, bool $fromCron): void {
+	global $g_fullname, $g_emailadr, $g_baseadr, $g_shortcut;
+
+	$stmt = db_prepare('SELECT z.kat, z.sync_status, u.jmeno, u.prijmeni, u.email FROM `'.TBL_ZAVXUS.'` z'
+		.' LEFT JOIN `'.TBL_USER.'` u ON u.id = z.id_user WHERE z.id = ?');
+	$rows = ($stmt === false) ? [] : db_select($stmt, 'i', [$entryId]);
+	if (empty($rows) || $rows[0]['sync_status'] !== 'FAILED_CREATE')
+		return;
+	$entry = $rows[0];
+	$error = getOrisSyncError($entryId);
+	cron_oris_entries_log('Race id '.$race['id'].': entry id '.$entryId.' failed: '.$error);
+	if (!$fromCron)
+		return;
+
+	$recipients = [];
+	foreach (GetAllEmails((string)($entry['email'] ?? '')) as $email)
+		$recipients[strtolower($email)] = $email;
+	$regs = query_db('SELECT u.email FROM `'.TBL_ACCOUNT.'` a JOIN `'.TBL_USER.'` u ON u.id = a.id_users'
+		." WHERE a.policy_regs = 1 AND a.locked = 0 AND u.email IS NOT NULL AND u.email <> ''");
+	while ($regs !== false && ($reg = mysqli_fetch_assoc($regs))) {
+		foreach (GetAllEmails($reg['email']) as $email)
+			$recipients[strtolower($email)] = $email;
+	}
+	if (empty($recipients))
+		return;
+
+	$subject = 'Přihláška do ORISu se nezdařila';
+	$msg = 'Automatické odeslání přihlášky do ORISu se nezdařilo.'.EMAIL_ENDL.EMAIL_ENDL;
+	$msg .= 'Závod: '.$race['nazev'].EMAIL_ENDL;
+	$msg .= 'Datum: '.Date2String((int)$race['datum'], true).EMAIL_ENDL;
+	$msg .= 'Člen: '.trim(($entry['prijmeni'] ?? '').' '.($entry['jmeno'] ?? '')).EMAIL_ENDL;
+	$msg .= 'Kategorie: '.$entry['kat'].EMAIL_ENDL;
+	$msg .= 'Chyba: '.$error.EMAIL_ENDL.EMAIL_ENDL;
+	$msg .= 'Přihlášku je třeba upravit nebo vyřešit ručně v přihláškovém systému oddílu '.$g_shortcut.'.'.EMAIL_ENDL;
+	$msg .= $g_baseadr.EMAIL_ENDL;
+
+	foreach ($recipients as $email)
+		SendEmail($g_fullname, $g_emailadr, '', $email, $msg, $subject);
+	cron_oris_entries_log('Race id '.$race['id'].': failure email for entry id '.$entryId.' sent to '.count($recipients).' addresses.');
+}
+
+/**
+ * @param bool $fromCron true for the scheduled run (HTTP with secret / CLI): sends failure emails.
+ * @return array counts: races processed, entries sent ok / failed / still pending
+ */
+function cron_oris_entries(bool $fromCron): array {
+	global $g_oris_auto_sync, $g_oris_club_key;
+	global $g_oris_entry_open_delay, $g_oris_entry_retry_interval, $g_oris_entry_retry_window, $g_oris_entry_lookahead;
+
+	$result = ['races' => 0, 'ok' => 0, 'failed' => 0, 'pending' => 0, 'locked' => false, 'enabled' => false];
+	if (empty($g_oris_auto_sync) || empty($g_oris_club_key))
+		return $result;
+	$result['enabled'] = true;
+
+	$delay = isset($g_oris_entry_open_delay) ? (int)$g_oris_entry_open_delay : 61;
+	$interval = max(1, isset($g_oris_entry_retry_interval) ? (int)$g_oris_entry_retry_interval : 30);
+	$window = isset($g_oris_entry_retry_window) ? (int)$g_oris_entry_retry_window : 600;
+	$lookahead = isset($g_oris_entry_lookahead) ? (int)$g_oris_entry_lookahead : 720;
+
+	$lockRes = query_db("SELECT GET_LOCK('members_oris_entries', 0) AS l");
+	$lockRow = ($lockRes !== false) ? mysqli_fetch_assoc($lockRes) : null;
+	if ($lockRow === null || (int)$lockRow['l'] !== 1) {
+		$result['locked'] = true;
+		cron_oris_entries_log('Another run is already running, skipping.');
+		return $result;
+	}
+
+	try {
+		$races = cron_oris_entries_races($lookahead);
+		if (!empty($races)) {
+			$service = OrisIntegrationServiceFactory::create();
+			$now = time();
+			// Schedule: target = entry start + delay (unknown or past start -> now).
+			// Only a known entry start gets the retry window; a race without one gets one pass per run.
+			$schedule = [];
+			foreach ($races as $race) {
+				$start = empty($race['entry_start']) ? false : strtotime($race['entry_start']);
+				$target = ($start === false) ? $now : $start + $delay;
+				$schedule[] = ['race' => $race, 'target' => $target, 'retry' => $start !== false, 'next' => max($now, $target)];
+				if ($target > $now)
+					OrisPrewarmRace($service, (int)$race['id']);
+			}
+			$processed = [];
+			cron_oris_entries_log('Starting run: '.count($races).' races with waiting entries.');
+
+			while (!empty($schedule)) {
+				usort($schedule, function ($a, $b) { return $a['next'] <=> $b['next']; });
+				$item = array_shift($schedule);
+				$race = $item['race'];
+				if ($item['next'] > time())
+					cron_oris_entries_sleep_until($item['next']);
+
+				$processed[$race['id']] = true;
+				$result['races'] = count($processed);
+				cron_oris_entries_pass($race, $service, $fromCron, $result);
+
+				$left = count(cron_oris_entries_pending_rows((int)$race['id']));
+				if ($left > 0 && $item['retry'] && time() + $interval - $item['target'] <= $window) {
+					$item['next'] = time() + $interval;
+					$schedule[] = $item;
+				} else {
+					$result['pending'] += $left;
+				}
+			}
+		}
+	} catch (Throwable $e) {
+		cron_oris_entries_log('Error: unexpected '.get_class($e).': '.$e->getMessage());
+	} finally {
+		query_db("SELECT RELEASE_LOCK('members_oris_entries')");
+	}
+
+	cron_oris_entries_log(cron_oris_entries_summary($result));
+	return $result;
+}
+
+@set_time_limit(0);
+ignore_user_abort(true);
+db_Connect();
+echo cron_oris_entries_summary(cron_oris_entries(true))."\n";

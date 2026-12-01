@@ -106,6 +106,11 @@ $g_oris_home_region = 'JM';
 $g_oris_sync_days_ahead = 365;
 // Casovy limit jednoho behu synchronizace v sekundach
 $g_oris_sync_time_budget = 120;
+// Automaticke odeslani cekajicich prihlasek do ORIS po otevreni prihlasek (cron_oris_entries.php)
+$g_oris_entry_open_delay = 61;      // seconds after ORIS entry start before sending
+$g_oris_entry_retry_interval = 30;  // seconds between retries after opening
+$g_oris_entry_retry_window = 600;   // seconds of retrying after opening, per run
+$g_oris_entry_lookahead = 720;      // seconds ahead a run waits for an opening (cron interval + 2 min)
 
 // Externi informacni system - podporovane hodnoty 'OrisCZConnector' a ''
 $g_external_is_connector = 'OrisCZConnector';

@@ -109,6 +109,22 @@ $g_oris_home_region = 'JM';
 $g_oris_sync_days_ahead = 365;
 // Casovy limit jednoho behu synchronizace v sekundach
 $g_oris_sync_time_budget = 120;
+// Automaticke odeslani cekajicich prihlasek do ORIS po otevreni prihlasek (cron_oris_entries.php)
+// Autotest only: X-Members-Autotest-Oris-Entry-{Delay,Retry-Interval,Retry-Window,Lookahead} override per request.
+$g_oris_entry_open_delay = 61;      // seconds after ORIS entry start before sending
+$g_oris_entry_retry_interval = 30;  // seconds between retries after opening
+$g_oris_entry_retry_window = 600;   // seconds of retrying after opening, per run
+$g_oris_entry_lookahead = 720;      // seconds ahead a run waits for an opening (cron interval + 2 min)
+foreach ([
+    'HTTP_X_MEMBERS_AUTOTEST_ORIS_ENTRY_DELAY' => 'g_oris_entry_open_delay',
+    'HTTP_X_MEMBERS_AUTOTEST_ORIS_ENTRY_RETRY_INTERVAL' => 'g_oris_entry_retry_interval',
+    'HTTP_X_MEMBERS_AUTOTEST_ORIS_ENTRY_RETRY_WINDOW' => 'g_oris_entry_retry_window',
+    'HTTP_X_MEMBERS_AUTOTEST_ORIS_ENTRY_LOOKAHEAD' => 'g_oris_entry_lookahead',
+] as $members_autotest_header => $members_autotest_var) {
+    if (isset($_SERVER[$members_autotest_header]) && is_numeric($_SERVER[$members_autotest_header])) {
+        $$members_autotest_var = (int)$_SERVER[$members_autotest_header];
+    }
+}
 
 // Externi informacni system - podporovane hodnoty 'OrisCZConnector' a ''
 $members_autotest_suite = $_SERVER['HTTP_X_MEMBERS_AUTOTEST_SUITE'] ?? '';
