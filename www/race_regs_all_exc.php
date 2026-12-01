@@ -109,8 +109,27 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 			if ($kat == "")
 			{	// del
 				$is_pending_create = ($row_zx && $row_zx['sync_status'] === 'PENDING_CREATE');
+				$pending_delete_done = false;
+				if ($has_ext_id && $is_pending_create) {
+					// Not yet in ORIS: remove locally, serialized with a concurrent send by the entries cron.
+					$pd = OrisDeletePendingCreate($zx_id);
+					$result = true;
+					if ($pd['result'] === 'sync') {
+						$is_pending_create = false; // it got an ORIS entry meanwhile: cancel it in ORIS
+						$row_zx['sync_status'] = ($pd['status'] === 'PENDING_CREATE') ? 'SYNCED' : $pd['status'];
+					} else {
+						$pending_delete_done = true;
+						if ($pd['result'] === 'deleted') {
+							query_db("UPDATE ".TBL_RACE." SET prihlasenych = GREATEST(0, prihlasenych - 1) WHERE id = '$id'");
+						} elseif ($pd['result'] === 'locked') {
+							$pending_lock_errors[] = "Záznam " . $zx_id . ": Přihlášku právě odesílá synchronizace s ORIS — odhlášení zkuste prosím za chvíli znovu.";
+						}
+					}
+				}
 
-				if ($has_ext_id && !$is_pending_create) {
+				if ($pending_delete_done) {
+					// done above
+				} elseif ($has_ext_id && !$is_pending_create) {
 					$result=query_db("UPDATE ".TBL_ZAVXUS." SET sync_status='PENDING_DELETE' WHERE id_zavod = '$id' AND id_user = '$user'")
 						or die("Chyba při provádění dotazu do databáze.");
 					$sync_queue[] = ['id' => $zx_id, 'action' => 'delete', 'previous_state' => $row_zx];
@@ -181,7 +200,7 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 	}
 }
 
-$sync_errors = [];
+$sync_errors = $pending_lock_errors ?? [];
 $sync_warns = [];
 if ($has_ext_id && count($sync_queue) > 0) {
 	global $g_oris_club_key, $g_shortcut;

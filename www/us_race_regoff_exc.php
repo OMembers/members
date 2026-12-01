@@ -41,7 +41,26 @@ if (!$entry_lock)
 		$zx_id = $zaznam_zx['id'];
 		$sync_status = $zaznam_zx['sync_status'];
 
-		if ($has_ext_id && $sync_status !== 'PENDING_CREATE') {
+		// Not yet in ORIS: remove locally, serialized with a concurrent send by the entries cron.
+		$pending_delete_done = false;
+		if ($has_ext_id && $sync_status === 'PENDING_CREATE') {
+			$pd = OrisDeletePendingCreate($zx_id);
+			if ($pd['result'] === 'sync') {
+				// it got an ORIS entry meanwhile: cancel it in ORIS below
+				$sync_status = ($pd['status'] === 'PENDING_CREATE') ? 'SYNCED' : $pd['status'];
+			} else {
+				$pending_delete_done = true;
+				if ($pd['result'] === 'deleted') {
+					query_db("UPDATE ".TBL_RACE." SET prihlasenych = GREATEST(0, prihlasenych - 1) WHERE id = '$id_zav'");
+				} elseif ($pd['result'] === 'locked') {
+					$sync_error_msg = 'Přihlášku právě odesílá synchronizace s ORIS — odhlášení zkuste prosím za chvíli znovu.';
+				}
+			}
+		}
+
+		if ($pending_delete_done) {
+			// done above
+		} elseif ($has_ext_id && $sync_status !== 'PENDING_CREATE') {
 			$vysledek = query_db("UPDATE ".TBL_ZAVXUS." SET sync_status='PENDING_DELETE' WHERE id = '$zx_id'");
 			if ($vysledek !== false) {
 				global $g_oris_club_key;
