@@ -105,9 +105,9 @@ function cron_oris_entries_pass(array $race, $service, bool $fromCron, array &$r
 	if (!empty($race['ext_id']))
 		OrisClubEntries($service, $race['ext_id'], 'invalidate');
 	foreach (cron_oris_entries_pending_rows((int)$race['id']) as $row) {
-		if (time() >= $deadline) {
+		if (time() >= $deadline - OrisIntegrationService::DEADLINE_MIN_CALL_SECONDS) {
 			$result['budget_hit'] = true;
-			return; // never start a send past the run budget
+			return; // never start a send that could not finish within the run budget
 		}
 		$action = ($row['sync_status'] === 'PENDING_UPDATE') ? 'update' : 'create';
 		$res = processEntry($row, $action, $service, $row['sync_status'], 'locked');
@@ -175,7 +175,8 @@ function cron_oris_entries(bool $fromCron): array {
 	global $g_oris_auto_sync, $g_oris_club_key;
 	global $g_oris_entry_open_delay, $g_oris_entry_retry_interval, $g_oris_entry_retry_window, $g_oris_entry_run_budget;
 
-	$startedAt = time();
+	// Counted from the request start (hosting cron jitter and the lock wait eat the same budget).
+	$startedAt = (float)($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
 	$result = ['races' => 0, 'ok' => 0, 'failed' => 0, 'pending' => 0, 'locked' => false, 'enabled' => false, 'budget_hit' => false];
 	if (empty($g_oris_auto_sync) || empty($g_oris_club_key))
 		return $result;
@@ -185,12 +186,14 @@ function cron_oris_entries(bool $fromCron): array {
 	$interval = max(1, isset($g_oris_entry_retry_interval) ? (int)$g_oris_entry_retry_interval : 30);
 	$window = isset($g_oris_entry_retry_window) ? (int)$g_oris_entry_retry_window : 600;
 	$budget = max(0, isset($g_oris_entry_run_budget) ? (int)$g_oris_entry_run_budget : 290);
-	$deadline = $startedAt + $budget;
+	$deadline = (int)floor($startedAt + $budget);
 	// Races already open are always taken; a future opening is waited for only when its target
 	// leaves 30 s of the budget for sending (otherwise the next run takes it as already open).
 	$latestStart = function () use ($deadline, $delay) { return max($deadline - 30, time()) - $delay; };
 
-	$lockRes = query_db("SELECT GET_LOCK('members_oris_entries', 0) AS l");
+	// Wait briefly for a predecessor that is just finishing its last capped ORIS call, so an
+	// overlap delays this run instead of skipping it; the wait counts against this run's budget.
+	$lockRes = query_db("SELECT GET_LOCK('members_oris_entries', 20) AS l");
 	$lockRow = ($lockRes !== false) ? mysqli_fetch_assoc($lockRes) : null;
 	if ($lockRow === null || (int)$lockRow['l'] !== 1) {
 		$result['locked'] = true;
@@ -203,6 +206,7 @@ function cron_oris_entries(bool $fromCron): array {
 		$races = cron_oris_entries_races($latestStart());
 		if (!empty($races)) {
 			$service = OrisIntegrationServiceFactory::create();
+			$service->setDeadline($deadline); // every ORIS call ends by the run deadline
 			// Schedule: target = entry start + delay (unknown or past start -> now).
 			// A race opening less than $window seconds ago is retried every $interval seconds until
 			// the run deadline; older races and races without an entry start get one pass per run.
@@ -210,7 +214,7 @@ function cron_oris_entries(bool $fromCron): array {
 			// while this run is busy (it holds the run lock) is still sent at its target.
 			$schedule = [];
 			$seen = [];
-			$addRaces = function (array $list) use (&$schedule, &$seen, $service, $delay) {
+			$addRaces = function (array $list) use (&$schedule, &$seen, $service, $delay, $deadline) {
 				$now = time();
 				foreach ($list as $race) {
 					if (isset($seen[$race['id']]))
@@ -220,7 +224,7 @@ function cron_oris_entries(bool $fromCron): array {
 					$target = ($start === false) ? $now : $start + $delay;
 					$schedule[] = ['race' => $race, 'target' => $target, 'retry' => $start !== false, 'next' => max($now, $target)];
 					if ($target > $now)
-						OrisPrewarmRace($service, (int)$race['id']);
+						OrisPrewarmRace($service, (int)$race['id'], min($target, $deadline) - 2);
 				}
 			};
 			$addRaces($races);
@@ -250,7 +254,7 @@ function cron_oris_entries(bool $fromCron): array {
 				cron_oris_entries_pass($race, $service, $fromCron, $result, $deadline);
 
 				$next = time() + $interval;
-				if ($item['retry'] && time() - $item['target'] < $window
+				if ($item['retry'] && $next - $item['target'] < $window
 					&& count(cron_oris_entries_pending_rows((int)$race['id'])) > 0) {
 					if ($next < $deadline) {
 						$item['next'] = $next;
@@ -262,13 +266,17 @@ function cron_oris_entries(bool $fromCron): array {
 				if (time() < $deadline)
 					$addRaces(cron_oris_entries_races($latestStart()));
 			}
-			foreach (array_keys($seen) as $raceId)
-				$result['pending'] += count(cron_oris_entries_pending_rows((int)$raceId));
 		}
 	} catch (Throwable $e) {
 		cron_oris_entries_log('Error: unexpected '.get_class($e).': '.$e->getMessage());
 	} finally {
 		query_db("SELECT RELEASE_LOCK('members_oris_entries')");
+	}
+	try {
+		foreach (array_keys($seen ?? []) as $raceId)
+			$result['pending'] += count(cron_oris_entries_pending_rows((int)$raceId));
+	} catch (Throwable $e) {
+		// summary only
 	}
 
 	if (!empty($races)) // quiet when there is nothing to send (runs every few minutes)

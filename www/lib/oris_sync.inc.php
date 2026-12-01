@@ -339,7 +339,7 @@ function OrisUserRegNumber($userRow) {
  * pending entries) so that at the opening only createEntry calls go out. Errors are ignored:
  * processEntry repeats the lookups if a cache stayed empty.
  */
-function OrisPrewarmRace($service, $raceId) {
+function OrisPrewarmRace($service, $raceId, $until = null) {
     $raceRes = query_db("SELECT `ext_id` FROM `" . TBL_RACE . "` WHERE `id` = " . (int)$raceId);
     $raceRow = ($raceRes !== false) ? mysqli_fetch_assoc($raceRes) : null;
     if (!$raceRow || empty($raceRow['ext_id'])) {
@@ -350,9 +350,13 @@ function OrisPrewarmRace($service, $raceId) {
     } catch (Exception $e) {
         // processEntry fetches again
     }
+    // Pending creates and updates (PENDING_UPDATE without entry_id may create too).
     $usersRes = query_db("SELECT DISTINCT u.* FROM `" . TBL_ZAVXUS . "` z JOIN `" . TBL_USER . "` u ON u.`id` = z.`id_user`"
-        . " WHERE z.`id_zavod` = " . (int)$raceId . " AND z.`sync_status` = 'PENDING_CREATE'");
+        . " WHERE z.`id_zavod` = " . (int)$raceId . " AND z.`sync_status` IN ('PENDING_CREATE', 'PENDING_UPDATE')");
     while ($usersRes !== false && ($userRow = mysqli_fetch_assoc($usersRes))) {
+        if ($until !== null && time() >= $until) {
+            break; // never delay the opening (or the run deadline) for pre-warming
+        }
         if (!empty($userRow['oris_id'])) {
             continue;
         }
