@@ -164,6 +164,7 @@ test.describe('ORIS entries sent when entries open', () => {
 
   test('open race: waiting entries are sent in sign-up order', async ({ request }) => {
     const race = await createRace(request, 'open', -3600);
+    state.openRace = race;
     // Sign-up order differs from user/club-user order on purpose.
     const order = [USERS[2], USERS[0], USERS[1]];
     for (const user of order) {
@@ -186,6 +187,25 @@ test.describe('ORIS entries sent when entries open', () => {
       .map((line) => (line.match(/clubuser=(\d+)/) || [])[1])
       .filter((clubUser) => ours.has(clubUser));
     expect(createOrder).toEqual(order.map((u) => u.clubUserId));
+  });
+
+  test('an edit left as PENDING_UPDATE (made while the entry was being sent) is sent as an update', async ({ request }) => {
+    const race = state.openRace;
+    const [first] = await entryRows(race.id);
+    await db.execute("UPDATE tst_zavxus SET kat = 'D21C', sync_status = 'PENDING_UPDATE' WHERE id = ?", [first.id]);
+    await clearOrisApiLog(request);
+
+    const run = await runEntriesCron(request, FAST);
+    expect(run.ok).toBeGreaterThanOrEqual(1);
+    const [after] = await entryRows(race.id);
+    expect(after.sync_status).toBe('SYNCED');
+    expect(String(after.entry_id)).toBe(String(first.entry_id));
+    const { entries } = await getOrisMockRaceEntries(request, race.extId);
+    expect(entries.filter((entry) => String(entry.ID) === String(first.entry_id)).map((entry) => entry.ClassDesc)).toEqual(['D21C']);
+    expect(entries).toHaveLength(3);
+    const log = String(await getOrisApiLog(request));
+    expect(log).toMatch(/ method=updateEntry /);
+    expect(log).not.toMatch(/ method=createEntry /);
   });
 
   test('a run waits for an opening within the lookahead and sends then', async ({ request }) => {

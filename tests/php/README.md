@@ -26,3 +26,14 @@ php tests/php/race-store-limits.php
 
 Covers cutting ORIS strings to the `TBL_RACE` column widths in
 `www/lib/race_store.inc.php`.
+
+```sh
+docker compose -p members-oris-sync -f docker-compose.autotest.yml exec web php tests/php/oris-entry-lock.php
+```
+
+Unlike the checks above, this one needs the autotest database (run it in the web
+container). It drives `processEntry` in `www/lib/oris_sync.inc.php` with a stub ORIS
+service and a second DB connection: the per-entry lock (timeout, row deleted before the
+lock, create switched to update), an edit made during a send ending as `PENDING_UPDATE`,
+cancelling the ORIS entry of a row removed during its send, the sign-off helper and the
+once-per-pass club entries lookup.
