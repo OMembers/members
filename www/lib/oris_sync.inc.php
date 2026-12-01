@@ -5,19 +5,35 @@ require_once __DIR__ . "/oris_entry_lookup.php";
 require_once("oris_user.class.php");
 require_once("common_race.inc.php");
 
+/** Seconds a sync waits for the per-entry lock (another request is sending the same entry). */
+function OrisEntryLockWait() {
+    global $g_oris_entry_lock_wait;
+    return isset($g_oris_entry_lock_wait) ? max(0, (int)$g_oris_entry_lock_wait) : 15;
+}
+
+function OrisEntryLock($id) {
+    $res = query_db("SELECT GET_LOCK('members_oris_entry_" . (int)$id . "', " . OrisEntryLockWait() . ") AS l");
+    $row = ($res !== false) ? mysqli_fetch_assoc($res) : null;
+    return $row !== null && (int)$row['l'] === 1;
+}
+
+function OrisEntryUnlock($id) {
+    query_db("SELECT RELEASE_LOCK('members_oris_entry_" . (int)$id . "')");
+}
+
 /**
  * Sends one TBL_ZAVXUS row to ORIS. Serialized per entry (GET_LOCK) so the cron and a
  * member's own edit never send the same entry twice; the row is re-read after locking.
  *
+ * @param string|null $expectStatus skip (return null) when the fresh row no longer has this sync_status
+ *                                  (entries cron: someone else already sent it meanwhile)
+ * @param string $lockTimeoutResult returned when the lock cannot be taken ('queued' for UI callers)
  * @return true|false|null|'queued'|'not_open' (unchanged contract, see processEntryLocked)
  */
-function processEntry($row, $action, $service) {
+function processEntry($row, $action, $service, $expectStatus = null, $lockTimeoutResult = 'queued') {
     $id = (int)$row['id'];
-    $lockName = 'members_oris_entry_' . $id;
-    $lockRes = query_db("SELECT GET_LOCK('" . $lockName . "', 15) AS l");
-    $lockRow = ($lockRes !== false) ? mysqli_fetch_assoc($lockRes) : null;
-    if ($lockRow === null || (int)$lockRow['l'] !== 1) {
-        return 'queued';
+    if (!OrisEntryLock($id)) {
+        return $lockTimeoutResult;
     }
     try {
         $freshRes = query_db("SELECT * FROM `" . TBL_ZAVXUS . "` WHERE `id` = " . $id);
@@ -26,13 +42,143 @@ function processEntry($row, $action, $service) {
             // Removed meanwhile (e.g. the member signed off while the cron was sending).
             return ($action === 'delete') ? true : null;
         }
+        if ($expectStatus !== null && $fresh['sync_status'] !== $expectStatus) {
+            return null;
+        }
         if ($action === 'create' && !empty($fresh['entry_id'])) {
             // Created by someone else meanwhile: push the current data as an update instead.
             $action = 'update';
         }
         return processEntryLocked($fresh, $action, $service);
     } finally {
-        query_db("SELECT RELEASE_LOCK('" . $lockName . "')");
+        OrisEntryUnlock($id);
+    }
+}
+
+/**
+ * Local removal of a PENDING_CREATE entry (sign-off before it reached ORIS), serialized
+ * with a concurrent send by the per-entry lock.
+ * @return array ['result' => 'deleted' (removed locally) | 'gone' (already removed) |
+ *               'sync' (it has an ORIS entry by now: use the normal ORIS delete path) |
+ *               'locked' (being sent right now, nothing done), 'status' => fresh sync_status]
+ */
+function OrisDeletePendingCreate($id) {
+    $id = (int)$id;
+    if (!OrisEntryLock($id)) {
+        return ['result' => 'locked', 'status' => null];
+    }
+    try {
+        $res = query_db("SELECT `sync_status`, `entry_id` FROM `" . TBL_ZAVXUS . "` WHERE `id` = " . $id);
+        $row = ($res !== false) ? mysqli_fetch_assoc($res) : null;
+        if (!$row) {
+            return ['result' => 'gone', 'status' => null];
+        }
+        if (!empty($row['entry_id'])) {
+            return ['result' => 'sync', 'status' => $row['sync_status']];
+        }
+        query_db("DELETE FROM `" . TBL_ZAVXUS . "` WHERE `id` = " . $id);
+        return ['result' => 'deleted', 'status' => $row['sync_status']];
+    } finally {
+        OrisEntryUnlock($id);
+    }
+}
+
+/**
+ * Club entries of an event (getEventEntries with clubid), cached for the current request.
+ * The entries cron invalidates it at the start of every pass. Returns null when ORIS
+ * could not be asked (callers then proceed without the duplicate check, as before).
+ */
+function OrisClubEntries($service, $comp, $op = 'get', $entry = null) {
+    global $g_external_is_club_id;
+    static $cache = [];
+    $key = (string)$comp;
+    if ($op === 'invalidate') {
+        unset($cache[$key]);
+        return null;
+    }
+    if ($op === 'add') {
+        if (isset($cache[$key]) && is_array($entry)) {
+            $cache[$key][] = $entry;
+        }
+        return null;
+    }
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+    try {
+        $entriesRes = $service->getEventEntries($comp, $g_external_is_club_id ?? null);
+    } catch (Exception $e) {
+        return null;
+    }
+    $cache[$key] = is_array($entriesRes) ? array_values(array_filter($entriesRes, 'is_array')) : [];
+    return $cache[$key];
+}
+
+function OrisFindClubUserEntryId($entries, $clubuser) {
+    if (!is_array($entries)) {
+        return null;
+    }
+    foreach ($entries as $entry) {
+        if (isset($entry['ClubUserID']) && $entry['ClubUserID'] == $clubuser) {
+            return $entry['ID'] ?? null;
+        }
+    }
+    return null;
+}
+
+/**
+ * Success write after ORIS accepted the data read from $row: SYNCED only when the row still
+ * holds that data (and status), since an edit made without the lock (e.g. the member's own
+ * send timed out on the lock) would otherwise be marked as sent. Otherwise the new entry_id
+ * is kept and the row stays to be sent as an update (PENDING_UPDATE; PENDING_DELETE kept).
+ * A row removed meanwhile gets its new ORIS entry cancelled (no orphan entry).
+ */
+function OrisMarkSynced($row, $entryId, $service, $comp = null) {
+    $id = (int)$row['id'];
+    $entrySql = $entryId ? (int)$entryId : 'NULL';
+    // the sent data (only columns present in this installation's table)
+    $fields = array_values(array_filter(['sync_status', 'kat', 'si_chip', 'rent_si', 'pozn', 'etapy'],
+        function ($field) use ($row) { return array_key_exists($field, $row); }));
+    $where = [];
+    $params = [];
+    foreach ($fields as $field) {
+        $where[] = '`' . $field . '` <=> ?';
+        $params[] = isset($row[$field]) ? (string)$row[$field] : null;
+    }
+    $stmt = db_prepare("UPDATE `" . TBL_ZAVXUS . "` SET `sync_status` = 'SYNCED', `entry_id` = " . $entrySql
+        . ", `sync_timestamp` = NOW(), `sync_error_payload` = NULL WHERE `id` = " . $id . " AND " . implode(' AND ', $where));
+    $affected = ($stmt === false) ? false : db_execute(false, $stmt, str_repeat('s', count($params)), $params);
+    if ($affected !== false && $affected > 0) {
+        return;
+    }
+
+    $res = query_db("SELECT * FROM `" . TBL_ZAVXUS . "` WHERE `id` = " . $id);
+    $current = ($res !== false) ? mysqli_fetch_assoc($res) : null;
+    if (!$current) {
+        if ($entryId && empty($row['entry_id'])) {
+            try {
+                $service->deleteEntry($entryId);
+                if (!empty($comp)) {
+                    OrisClubEntries($service, $comp, 'invalidate');
+                }
+            } catch (Exception $e) {
+                // best effort: the local entry is gone either way
+            }
+        }
+        return;
+    }
+    $same = ($current['sync_status'] === 'SYNCED') && ((string)$current['entry_id'] === (string)($entryId ?: ''));
+    foreach (array_slice($fields, 1) as $field) {
+        $same = $same && ((string)($current[$field] ?? "\0null") === (string)($row[$field] ?? "\0null"));
+    }
+    if ($same) {
+        return; // matched, nothing changed (same second)
+    }
+    if ($current['sync_status'] === 'PENDING_DELETE') {
+        query_db("UPDATE `" . TBL_ZAVXUS . "` SET `entry_id` = " . $entrySql . " WHERE `id` = " . $id);
+    } else {
+        query_db("UPDATE `" . TBL_ZAVXUS . "` SET `sync_status` = 'PENDING_UPDATE', `entry_id` = " . $entrySql
+            . ", `sync_error_payload` = NULL WHERE `id` = " . $id);
     }
 }
 
@@ -371,21 +517,10 @@ function processEntryLocked($row, $action, $service) {
         $response = [];
 
         if ($action === 'create') {
+            // Duplicate check: one club-filtered getEventEntries per request / cron pass.
             $existingEntryId = null;
             if (!empty($comp) && !empty($clubuser)) {
-                try {
-                    $entriesRes = $service->getEventEntries($comp);
-                    if (is_array($entriesRes)) {
-                        foreach ($entriesRes as $entry) {
-                            if (isset($entry['ClubUserID']) && $entry['ClubUserID'] == $clubuser) {
-                                $existingEntryId = $entry['ID'];
-                                break;
-                            }
-                        }
-                    }
-                } catch (Exception $e) {
-                    // proceed with create
-                }
+                $existingEntryId = OrisFindClubUserEntryId(OrisClubEntries($service, $comp), $clubuser);
             }
 
             if (!empty($existingEntryId)) {
@@ -402,7 +537,8 @@ function processEntryLocked($row, $action, $service) {
 
             if (empty($entryIdToUpdate) && !empty($comp) && !empty($clubuser)) {
                 try {
-                    $entriesRes = $service->getEventEntries($comp);
+                    global $g_external_is_club_id;
+                    $entriesRes = $service->getEventEntries($comp, $g_external_is_club_id ?? null);
                     if (is_array($entriesRes)) {
                         foreach ($entriesRes as $entry) {
                             if (isset($entry['ClubUserID']) && $entry['ClubUserID'] == $clubuser) {
@@ -430,7 +566,8 @@ function processEntryLocked($row, $action, $service) {
 
             if (empty($entryIdToDelete) && !empty($comp) && !empty($clubuser)) {
                 try {
-                    $entriesRes = $service->getEventEntries($comp);
+                    global $g_external_is_club_id;
+                    $entriesRes = $service->getEventEntries($comp, $g_external_is_club_id ?? null);
                     if (is_array($entriesRes)) {
                         foreach ($entriesRes as $entry) {
                             if (isset($entry['ClubUserID']) && $entry['ClubUserID'] == $clubuser) {
@@ -474,9 +611,13 @@ function processEntryLocked($row, $action, $service) {
         }
 
         if ($action === 'delete') {
+            OrisClubEntries($service, $comp, 'invalidate');
             query_db("DELETE FROM `" . TBL_ZAVXUS . "` WHERE `id` = " . (int)$id);
         } else {
-            query_db("UPDATE `" . TBL_ZAVXUS . "` SET `sync_status` = 'SYNCED', `entry_id` = " . ($entryId ? (int)$entryId : "NULL") . ", `sync_timestamp` = NOW(), `sync_error_payload` = NULL WHERE `id` = " . (int)$id);
+            if ($calledCreate && $entryId && !empty($comp)) {
+                OrisClubEntries($service, $comp, 'add', ['ID' => $entryId, 'ClubUserID' => $clubuser]);
+            }
+            OrisMarkSynced($row, $entryId, $service, $comp);
         }
         return true;
 
