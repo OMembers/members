@@ -240,12 +240,10 @@ Poznámka&nbsp;<INPUT TYPE="text" name="pozn2" size="50" maxlength="250" value="
 <?
 if ($new)
 {
-	echo ('<INPUT TYPE="hidden" name="novy" value="'.xss_prevent($new).'">'."\n");
 	echo ('<INPUT TYPE="submit" '.(!$raceEditable ? 'disabled' : '').' value="Přihlásit na závod">'."\n");
 }
 else
 {
-	echo ('<INPUT TYPE="hidden" name="id_z" value="'.xss_prevent($zaznam_rg['id']).'">'."\n");
 ?>
 <INPUT TYPE="submit" value="Změnit údaje" <? if (!$raceEditable && !$transportOpen && !$accommodationOpen) echo "disabled"; ?>>
 &nbsp;&nbsp;&nbsp;&nbsp;<BUTTON <? if (!$canCancel) echo "disabled"; ?> onclick="return submit_off();">Odhlásit ze závodu</BUTTON>

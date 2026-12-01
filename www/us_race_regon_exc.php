@@ -2,14 +2,12 @@
 <?php
 $id_zav = $_REQUEST['id_zav'] ?? null;
 $id_us = $_REQUEST['id_us'] ?? null;
-$id_z = $_REQUEST['id_z'] ?? null;
 $kat = $_REQUEST['kat'] ?? null;
 $pozn = $_REQUEST['pozn'] ?? null;
 $pozn2 = $_REQUEST['pozn2'] ?? null;
 $sedadel = $_REQUEST['sedadel'] ?? null;
 $transport = $_REQUEST['transport'] ?? null;
 $ubytovani = $_REQUEST['ubytovani'] ?? null;
-$novy = $_REQUEST['novy'] ?? null;
 $etapy = $_REQUEST['etapy'] ?? [];
 
 require_once ("./connect.inc.php");
@@ -25,7 +23,6 @@ if (!IsLogged())
 }
 $id_zav = (IsSet($id_zav) && is_numeric($id_zav)) ? (int)$id_zav: 0;
 $id_us = (IsSet($id_us) && is_numeric($id_us)) ? (int)$id_us: 0;
-$id_z = (IsSet($id_z) && is_numeric($id_z)) ? (int)$id_z: 0;
 $kat = (IsSet($kat)) ? $kat : '';
 
 // Resolve the entry by race and member, never by an untrusted entry ID.
@@ -64,8 +61,6 @@ if (!$raceEditable) {
     header('Location: '.$g_baseadr.'us_race_regon.php?id_zav='.$id_zav.'&id_us='.$id_us);
     exit;
 }
-$id_z = $deadlineEntry ? (int)$deadlineEntry['id'] : 0;
-$novy = $deadlineEntry ? 0 : 1;
 
 if ($kat != '')
 {
@@ -102,40 +97,24 @@ if ($kat != '')
 			$is_new_insert = false;
 			$previous_state = null;
 
-			if ($novy)
+			if (!$deadlineEntry)
 			{
-				$vysledek=query_db("SELECT * FROM ".TBL_ZAVXUS." WHERE id_zavod='$id_zav' and id_user='$id_us'");
-				if ($vysledek != FALSE && ($zaznam = mysqli_fetch_array($vysledek)) != FALSE )
-				{	// latest new == update
-					$previous_state = $zaznam;
-					$sync_status_update = ($has_ext_id && $zaznam['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
-					$sync_action = ($has_ext_id && $zaznam['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
-					query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', termin='$termin', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql".$sync_status_update." WHERE id='".$zaznam['id']."'");
-					$inserted_or_updated_id = $zaznam['id'];
-				}
-				else
-				{	// really new
-					$is_new_insert = true;
-					$sync_status = $has_ext_id ? 'PENDING_CREATE' : 'LOCAL_ONLY';
-					$sync_action = $has_ext_id ? 'create' : '';
-					$vysledek = query_db("INSERT INTO ".TBL_ZAVXUS." (id_user, id_zavod, kat, pozn, pozn_in, termin, transport, sedadel, ubytovani, etapy, sync_status) VALUES ('$id_us','$id_zav','$kat','$pozn','$pozn2','$termin',$transport, $sedadel, $ubytovani, $etapy_sql, '$sync_status')");
-					if ($vysledek !== false && mysqli_affected_rows($db_conn) > 0) {
-						$inserted_or_updated_id = mysqli_insert_id($db_conn);
-						query_db("UPDATE ".TBL_RACE." SET prihlasenych = prihlasenych + 1 WHERE id = '$id_zav'");
-					}
+				$is_new_insert = true;
+				$sync_status = $has_ext_id ? 'PENDING_CREATE' : 'LOCAL_ONLY';
+				$sync_action = $has_ext_id ? 'create' : '';
+				$vysledek = query_db("INSERT INTO ".TBL_ZAVXUS." (id_user, id_zavod, kat, pozn, pozn_in, termin, transport, sedadel, ubytovani, etapy, sync_status) VALUES ('$id_us','$id_zav','$kat','$pozn','$pozn2','$termin',$transport, $sedadel, $ubytovani, $etapy_sql, '$sync_status')");
+				if ($vysledek !== false && mysqli_affected_rows($db_conn) > 0) {
+					$inserted_or_updated_id = mysqli_insert_id($db_conn);
+					query_db("UPDATE ".TBL_RACE." SET prihlasenych = prihlasenych + 1 WHERE id = '$id_zav'");
 				}
 			}
 			else
 			{	// update
-				$zaznam = $deadlineEntry;
-				if ($zaznam)
-				{
-					$previous_state = $zaznam;
-					$sync_status_update = ($has_ext_id && $zaznam['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
-					$sync_action = ($has_ext_id && $zaznam['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
-					query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql".$sync_status_update." WHERE id='".$id_z."'");
-					$inserted_or_updated_id = $id_z;
-				}
+				$previous_state = $deadlineEntry;
+				$sync_status_update = ($has_ext_id && $deadlineEntry['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
+				$sync_action = ($has_ext_id && $deadlineEntry['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
+				$inserted_or_updated_id = (int)$deadlineEntry['id'];
+				query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql".$sync_status_update." WHERE id=$inserted_or_updated_id");
 			}
 
 			$sync_error_msg = null;
