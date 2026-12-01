@@ -3,7 +3,8 @@
  * Automatic sending of waiting ORIS entries when ORIS entries open (#78).
  *
  * Members may sign up before ORIS entries open; such entries wait in members with
- * sync_status = 'PENDING_CREATE'. This script sends them, one by one in sign-up order,
+ * sync_status = 'PENDING_CREATE' (or PENDING_UPDATE after an edit made during a send).
+ * This script sends them, one by one in sign-up order,
  * shortly after the race's ORIS entry start and keeps retrying for a while, because
  * popular races fill up within hours of opening.
  *
@@ -57,23 +58,21 @@ function cron_oris_entries_summary(array $result): string {
 		.' enabled='.($result['enabled'] ? 1 : 0);
 }
 
-/** Sleep until $until (unix time), keeping the DB connection alive on long waits. */
+/** Sleep until $until (unix time), at most 30 s; the caller re-selects races after each wait. */
 function cron_oris_entries_sleep_until(int $until): void {
-	while (($left = $until - microtime(true)) > 0) {
-		if ($left > 30) {
-			sleep(30);
-			query_db('SELECT 1');
-		} else {
-			time_sleep_until((float)$until);
-		}
-	}
+	$left = min((float)$until, microtime(true) + 30) - microtime(true);
+	if ($left > 0)
+		usleep((int)($left * 1000000));
 }
 
-/** Races with waiting entries whose ORIS entries are open or open within the lookahead (relays never sync). */
+/**
+ * Races with waiting entries (PENDING_CREATE, or PENDING_UPDATE e.g. after an edit made while
+ * the entry was being sent) whose ORIS entries are open or open within the lookahead (relays never sync).
+ */
 function cron_oris_entries_races(int $lookahead): array {
-	$sql = 'SELECT z.id, z.nazev, z.datum, z.entry_start FROM `'.TBL_RACE.'` z'
+	$sql = 'SELECT z.id, z.ext_id, z.nazev, z.datum, z.entry_start FROM `'.TBL_RACE.'` z'
 		." WHERE z.ext_id IS NOT NULL AND z.ext_id <> '' AND z.cancelled = 0 AND (z.zebricek & 32) = 0 AND z.datum >= ?"
-		.' AND EXISTS (SELECT 1 FROM `'.TBL_ZAVXUS."` x WHERE x.id_zavod = z.id AND x.sync_status = 'PENDING_CREATE')"
+		.' AND EXISTS (SELECT 1 FROM `'.TBL_ZAVXUS."` x WHERE x.id_zavod = z.id AND x.sync_status IN ('PENDING_CREATE', 'PENDING_UPDATE'))"
 		.' AND (z.entry_start IS NULL OR z.entry_start <= ?)'
 		.' ORDER BY z.entry_start, z.id';
 	$stmt = db_prepare($sql);
@@ -86,7 +85,7 @@ function cron_oris_entries_races(int $lookahead): array {
 }
 
 function cron_oris_entries_pending_rows(int $raceId): array {
-	$stmt = db_prepare('SELECT * FROM `'.TBL_ZAVXUS."` WHERE id_zavod = ? AND sync_status = 'PENDING_CREATE' ORDER BY id");
+	$stmt = db_prepare('SELECT * FROM `'.TBL_ZAVXUS."` WHERE id_zavod = ? AND sync_status IN ('PENDING_CREATE', 'PENDING_UPDATE') ORDER BY id");
 	if ($stmt === false)
 		return [];
 	return db_select($stmt, 'i', [$raceId]);
@@ -94,16 +93,22 @@ function cron_oris_entries_pending_rows(int $raceId): array {
 
 /**
  * One pass over a race: sends its waiting entries in sign-up order (id ASC).
- * Stops at the first "not open"/"queued" answer, since the rest would get the same one.
+ * Stops at the first "not open"/"queued" (ORIS unreachable) answer, since the rest would get
+ * the same one; an entry locked by another request (its member is saving it) is skipped.
  */
 function cron_oris_entries_pass(array $race, $service, bool $fromCron, array &$result): void {
+	if (!empty($race['ext_id']))
+		OrisClubEntries($service, $race['ext_id'], 'invalidate');
 	foreach (cron_oris_entries_pending_rows((int)$race['id']) as $row) {
-		$res = processEntry($row, 'create', $service);
+		$action = ($row['sync_status'] === 'PENDING_UPDATE') ? 'update' : 'create';
+		$res = processEntry($row, $action, $service, $row['sync_status'], 'locked');
 		if ($res === true) {
 			$result['ok']++;
 		} elseif ($res === false) {
 			$result['failed']++;
 			cron_oris_entries_failure((int)$row['id'], $race, $fromCron);
+		} elseif ($res === 'locked') {
+			cron_oris_entries_log('Race id '.$race['id'].': entry id '.$row['id'].' is being saved by another request, skipped.');
 		} elseif ($res === 'not_open' || $res === 'queued') {
 			cron_oris_entries_log('Race id '.$race['id'].': entry id '.$row['id'].' '.$res.', retrying later.');
 			return;
@@ -118,7 +123,7 @@ function cron_oris_entries_failure(int $entryId, array $race, bool $fromCron): v
 	$stmt = db_prepare('SELECT z.kat, z.sync_status, u.jmeno, u.prijmeni, u.email FROM `'.TBL_ZAVXUS.'` z'
 		.' LEFT JOIN `'.TBL_USER.'` u ON u.id = z.id_user WHERE z.id = ?');
 	$rows = ($stmt === false) ? [] : db_select($stmt, 'i', [$entryId]);
-	if (empty($rows) || $rows[0]['sync_status'] !== 'FAILED_CREATE')
+	if (empty($rows) || !in_array($rows[0]['sync_status'], ['FAILED_CREATE', 'FAILED_UPDATE'], true))
 		return;
 	$entry = $rows[0];
 	$error = getOrisSyncError($entryId);
@@ -184,26 +189,38 @@ function cron_oris_entries(bool $fromCron): array {
 		$races = cron_oris_entries_races($lookahead);
 		if (!empty($races)) {
 			$service = OrisIntegrationServiceFactory::create();
-			$now = time();
 			// Schedule: target = entry start + delay (unknown or past start -> now).
 			// Only a known entry start gets the retry window; a race without one gets one pass per run.
+			// Races are re-selected after every pass and wait, so an opening that comes into the
+			// lookahead while this run is busy (it holds the run lock) is still sent at its target.
 			$schedule = [];
-			foreach ($races as $race) {
-				$start = empty($race['entry_start']) ? false : strtotime($race['entry_start']);
-				$target = ($start === false) ? $now : $start + $delay;
-				$schedule[] = ['race' => $race, 'target' => $target, 'retry' => $start !== false, 'next' => max($now, $target)];
-				if ($target > $now)
-					OrisPrewarmRace($service, (int)$race['id']);
-			}
+			$seen = [];
+			$addRaces = function (array $list) use (&$schedule, &$seen, $service, $delay) {
+				$now = time();
+				foreach ($list as $race) {
+					if (isset($seen[$race['id']]))
+						continue;
+					$seen[$race['id']] = true;
+					$start = empty($race['entry_start']) ? false : strtotime($race['entry_start']);
+					$target = ($start === false) ? $now : $start + $delay;
+					$schedule[] = ['race' => $race, 'target' => $target, 'retry' => $start !== false, 'next' => max($now, $target)];
+					if ($target > $now)
+						OrisPrewarmRace($service, (int)$race['id']);
+				}
+			};
+			$addRaces($races);
 			$processed = [];
 			cron_oris_entries_log('Starting run: '.count($races).' races with waiting entries.');
 
 			while (!empty($schedule)) {
 				usort($schedule, function ($a, $b) { return $a['next'] <=> $b['next']; });
+				if ($schedule[0]['next'] > time()) {
+					cron_oris_entries_sleep_until($schedule[0]['next']);
+					$addRaces(cron_oris_entries_races($lookahead));
+					continue;
+				}
 				$item = array_shift($schedule);
 				$race = $item['race'];
-				if ($item['next'] > time())
-					cron_oris_entries_sleep_until($item['next']);
 
 				$processed[$race['id']] = true;
 				$result['races'] = count($processed);
@@ -216,6 +233,7 @@ function cron_oris_entries(bool $fromCron): array {
 				} else {
 					$result['pending'] += $left;
 				}
+				$addRaces(cron_oris_entries_races($lookahead));
 			}
 		}
 	} catch (Throwable $e) {
