@@ -1156,6 +1156,15 @@ function validateEntryMutation(
     return { type: 'missingStages' };
   }
 
+  // Entries are refused before the entry window opens, like real ORIS ("Mimo termín přihlášek").
+  const entryStart = normalizeDateTimeValue(event.EntryStart).replace(' ', 'T');
+  if (entryStart) {
+    const entryStartTimestamp = Date.parse(`${entryStart}Z`);
+    if (Number.isFinite(entryStartTimestamp) && entryStartTimestamp > Date.now()) {
+      return { type: 'closedRegistration' };
+    }
+  }
+
   const deadlineTimestamps = [
     event.EntryDate1,
     event.EntryDate2,
