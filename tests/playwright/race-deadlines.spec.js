@@ -85,10 +85,10 @@ for (const [index, timezoneId] of ['America/Los_Angeles', 'Asia/Tokyo'].entries(
       await page.reload();
       await expect(row.getByRole('link', { name:'D', exact:true })).toBeVisible();
       await expect(row.getByRole('link', { name:'U', exact:true })).toHaveCount(0);
-      const apiBypass = await page.request.get(`./api_race_entry.php?id_race=${id}&id_user=${member}&action=entryByFin`);
+      const apiBypass = await page.request.post(`./api_race_entry.php?id_race=${id}&id_user=${member}&action=entryByFin`);
       expect(apiBypass.status()).toBe(403);
       fixture(id, 'patch', { vedouci:member });
-      const leaderAttendance = await page.request.get(`./api_race_entry.php?id_race=${id}&id_user=${member}&action=participate`);
+      const leaderAttendance = await page.request.post(`./api_race_entry.php?id_race=${id}&id_user=${member}&action=participate`);
       expect(leaderAttendance.status()).toBe(200);
       expect(await leaderAttendance.json()).toBe(1);
       const context = await browser.newContext();

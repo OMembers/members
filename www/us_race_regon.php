@@ -7,7 +7,8 @@ require_once('./cfg/_colors.php');
 require_once('./connect.inc.php');
 require_once('./sess.inc.php');
 
-if (!IsLogged())
+// clen se prihlasuje / odhlasuje jen sam za sebe, za ostatni prihlasuji role pres race_regs_*
+if (!IsLogged() || $usr->user_id <= 0 || !is_numeric($id_us) || (int)$id_us !== (int)$usr->user_id)
 {
 	header('location: '.$g_baseadr.'error.php?code=21');
 	exit;
@@ -176,6 +177,8 @@ for ($i=0; $i<count($kategorie); $i++)
 	if ($kategorie[$i] != '')
 		echo "<button onclick=\"javascript:zmen_kat('".xss_prevent($kategorie[$i])."');return false;\">".xss_prevent($kategorie[$i])."</button>";
 }
+if (!empty($zaznam_z['ext_id']))
+	echo "&nbsp;<button onclick=\"javascript:zmen_kat('".LOCAL_ONLY_CATEGORY."');return false;\" title=\"Přihláška jen v members, do ORISu se neposílá\">".LOCAL_ONLY_CATEGORY."</button>";
 
 echo('<BR>Vybraná kategorie:&nbsp;');
 echo('<INPUT TYPE="text" NAME="kat" size=6 value="'.xss_prevent($zaznam_rg['kat']).'">');

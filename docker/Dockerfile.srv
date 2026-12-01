@@ -10,11 +10,19 @@ RUN sed -ri 's/^Listen 80$/Listen 10100/' /etc/apache2/ports.conf \
 # Create log directory
 RUN mkdir -p /var/www/html/members/www/logs && chown -R www-data:www-data /var/www/html/members/www/logs
 
+COPY docker/init-htaccess.sh /usr/local/bin/members-init-htaccess.sh
+RUN chmod +x /usr/local/bin/members-init-htaccess.sh
+
+ENTRYPOINT ["/usr/local/bin/members-init-htaccess.sh", "docker-php-entrypoint"]
+
 # Add Apache alias for /members. Only the productive runtime is web-accessible.
+# Ignore production .htaccess rules: Docker serves HTTP without TLS.
 RUN echo '\
 Alias /members /var/www/html/members/www\n\
 <Directory /var/www/html/members/www>\n\
     Options Indexes FollowSymLinks\n\
+    AllowOverride None\n\
+    php_flag mail.add_x_header Off\n\
     Require all granted\n\
 </Directory>' \
     > /etc/apache2/conf-available/members.conf \
@@ -23,6 +31,29 @@ Alias /members /var/www/html/members/www\n\
 EXPOSE 10100
 
 FROM base AS autotest
+
+# Relay PHP's mail() to the local mailpit catcher instead of a real MTA.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends msmtp ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN echo "defaults" > /etc/msmtprc && \
+    echo "# local mail catcher only - never point this at a real relay" >> /etc/msmtprc && \
+    echo "auth off" >> /etc/msmtprc && \
+    echo "tls off" >> /etc/msmtprc && \
+    echo "logfile /var/www/html/members/www/logs/msmtp.log" >> /etc/msmtprc && \
+    echo "" >> /etc/msmtprc && \
+    echo "account mailpit" >> /etc/msmtprc && \
+    echo "host mailpit" >> /etc/msmtprc && \
+    echo "port 1025" >> /etc/msmtprc && \
+    echo "from noreply@members.local" >> /etc/msmtprc && \
+    echo "" >> /etc/msmtprc && \
+    echo "account default : mailpit" >> /etc/msmtprc && \
+    chown www-data:www-data /etc/msmtprc && \
+    chmod 600 /etc/msmtprc
+
+RUN echo 'sendmail_path = "/usr/bin/msmtp -t -i"' \
+    > /usr/local/etc/php/conf.d/mail.ini
 
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
@@ -39,9 +70,11 @@ RUN npm ci \
     && npx playwright install --with-deps chromium webkit
 
 COPY docker/entrypoint.sh /usr/local/bin/members-entrypoint.sh
-RUN chmod +x /usr/local/bin/members-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/members-entrypoint.sh \
+    && chmod +x /usr/local/bin/members-entrypoint.sh
 
-ENTRYPOINT ["/usr/local/bin/members-entrypoint.sh"]
+ENTRYPOINT ["/usr/local/bin/members-init-htaccess.sh", "/usr/local/bin/members-entrypoint.sh"]
+
 
 FROM autotest AS dev
 

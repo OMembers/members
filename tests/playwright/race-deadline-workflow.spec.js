@@ -181,11 +181,20 @@ test.describe('complete local race deadline workflow', () => {
     });
 
     const state = fixture();
-    await page.goto(`./us_race_regon.php?id_zav=${raceId}&id_us=${state.member}`);
-    let result = await postFormInSession(page, './us_race_regon_exc.php', {
-      id_zav: raceId, id_us: state.member, novy: 1, kat: 'H35', sedadel: 2, ubytovani: 1,
-    });
-    expect(result.status, result.text).toBe(200);
+    const memberContext = await browser.newContext();
+    let result;
+    try {
+      const memberPage = await memberContext.newPage();
+      await loginAs(memberPage, 'member');
+      await memberPage.goto(`./us_race_regon.php?id_zav=${raceId}&id_us=${state.member}`);
+      result = await postFormInSession(memberPage, './us_race_regon_exc.php', {
+        id_zav: raceId, id_us: state.member, novy: 1, kat: 'H35', sedadel: 2, ubytovani: 1,
+      });
+      expect(result.status, result.text).toBe(200);
+      expect(fixture().entry).toBeTruthy();
+    } finally {
+      await memberContext.close();
+    }
 
     const roles = await openRolePages(browser);
     try {
