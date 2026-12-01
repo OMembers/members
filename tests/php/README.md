@@ -45,3 +45,11 @@ php tests/php/timezone.php
 Covers the app timezone helpers in `www/timezone.inc.php`: ORIS / members local
 datetimes are parsed in `$g_timezone` (default `Europe/Prague`) even when the server
 default timezone is UTC. `race-store-limits.php` also pins the `OrisDeadlineToDb` output.
+
+```sh
+php tests/php/oris-service-deadline.php
+```
+
+Covers the entries cron run budget cap in `OrisIntegrationService`: no ORIS call is
+started with fewer than 5 s left before the deadline; without a deadline nothing changes.
+(It writes to `www/logs/oris_sync.log`, so run it where that directory exists, e.g. the web container.)

@@ -18,6 +18,9 @@ $cases = [
 ];
 $g_timezone = 'UTC';
 $cases['configured UTC'] = [OrisLocalTimestamp('2026-07-01 12:00:00'), 1782907200];
+$g_timezone = 'Bad/Zone'; // invalid config: falls back to Europe/Prague (logged once)
+$cases['invalid zone falls back'] = [OrisLocalTimestamp('2026-07-01 12:00:00'), 1782900000];
+$cases['invalid zone name'] = [MembersTimezone()->getName(), 'Europe/Prague'];
 foreach ($cases as $name => $case) {
     if ($case[0] !== $case[1]) {
         throw new RuntimeException('Failed: ' . $name . ' got ' . var_export($case[0], true));

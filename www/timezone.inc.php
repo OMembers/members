@@ -11,11 +11,17 @@ function MembersTimezoneName(): string
 
 function MembersTimezone(): DateTimeZone
 {
-	try {
-		return new DateTimeZone(MembersTimezoneName());
-	} catch (Exception $e) {
-		return new DateTimeZone('Europe/Prague');
+	static $cache = [];
+	$name = MembersTimezoneName();
+	if (!isset($cache[$name])) {
+		try {
+			$cache[$name] = new DateTimeZone($name);
+		} catch (Exception $e) {
+			error_log('members: invalid $g_timezone '.var_export($name, true).', using Europe/Prague');
+			$cache[$name] = new DateTimeZone('Europe/Prague');
+		}
 	}
+	return $cache[$name];
 }
 
 /** Sets the PHP default timezone to the configured one (idempotent). */
@@ -40,6 +46,20 @@ function OrisLocalTimestamp($value)
 	} catch (Exception $e) {
 		return false;
 	}
+}
+
+/**
+ * Day timestamps (race dates, deadlines: midnight of a day) denote the same calendar day in the
+ * app timezone. A value written as midnight in another timezone (e.g. UTC on a server that ran
+ * in UTC) is the same day, not a change. Empty/0 equals only empty/0.
+ */
+function MembersSameDay($a, $b): bool
+{
+	$a = (int)$a;
+	$b = (int)$b;
+	if ($a === 0 || $b === 0)
+		return $a === $b;
+	return MembersLocalDateTime($a, 'Y-m-d') === MembersLocalDateTime($b, 'Y-m-d');
 }
 
 /** Unix timestamp -> local datetime string in the application timezone (default 'Y-m-d H:i:s'). */

@@ -7,6 +7,7 @@
 // entry_start strings are Czech local time (app/ORIS timezone) while containers and MySQL run in UTC.
 // The retry test (ORIS down at first) lives in oris-connector-errors.spec.js (serial suite),
 // since switching the mock to service_down would break ORIS specs running in parallel here.
+const { execSync } = require('node:child_process');
 const { test, expect } = require('@playwright/test');
 const { TEST_USERS } = require('../constants/users');
 const { getCurrentUser } = require('../helpers/api');
@@ -212,11 +213,10 @@ test.describe('ORIS entries sent when entries open', () => {
     // The environment really is UTC while the app timezone is not: a UTC reading would be off by hours.
     const [[clock]] = await db.execute('SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()) AS mysqlOffset');
     expect(Number(clock.mysqlOffset)).toBe(0);
+    // PHP itself defaults to UTC here (Playwright runs in the web container); only the app sets Prague.
+    expect(execSync('php -r "echo date_default_timezone_get();"').toString().trim()).toBe('UTC');
     expect(APP_TIMEZONE).toBe('Europe/Prague');
     const race = await createRace(request, 'soon', 5);
-    const utcString = new Date(Math.floor(Date.now() / 1000) * 1000 + 5000).toISOString().slice(0, 19).replace('T', ' ');
-    const [[stored]] = await db.execute('SELECT DATE_FORMAT(entry_start, "%Y-%m-%d %H:%i:%s") AS es FROM tst_zavod WHERE id = ?', [race.id]);
-    expect(stored.es).not.toBe(utcString);
     await addPending(race.id, USERS[3]);
 
     const startedAt = Date.now();
@@ -246,24 +246,27 @@ test.describe('ORIS entries sent when entries open', () => {
     const later = await createRace(request, 'later', 40);
     await addPending(later.id, USERS[1]);
 
-    const startedAt = Date.now();
-    const run = await runEntriesCron(request, {
-      'X-Members-Autotest-Oris-Entry-Delay': '0',
-      'X-Members-Autotest-Oris-Entry-Run-Budget': '4',
-      'X-Members-Autotest-Oris-Entry-Retry-Interval': '1',
-      'X-Members-Autotest-Oris-Entry-Retry-Window': '600',
-    });
-    const elapsed = Date.now() - startedAt;
+    try {
+      const startedAt = Date.now();
+      const run = await runEntriesCron(request, {
+        'X-Members-Autotest-Oris-Entry-Delay': '0',
+        'X-Members-Autotest-Oris-Entry-Run-Budget': '8',
+        'X-Members-Autotest-Oris-Entry-Retry-Interval': '1',
+        'X-Members-Autotest-Oris-Entry-Retry-Window': '600',
+      });
+      const elapsed = Date.now() - startedAt;
 
-    expect(run.budgetHit).toBe(true);
-    expect(elapsed).toBeGreaterThanOrEqual(2500);
-    expect(elapsed).toBeLessThan(9000);
-    expect((await entryRows(stale.id))[0].sync_status).toBe('PENDING_CREATE');
-    expect((await entryRows(later.id))[0].sync_status).toBe('PENDING_CREATE');
-    expect(await remoteClubUsers(request, later.extId)).toEqual([]);
-
-    // Clean up so later runs do not keep retrying them.
-    await db.execute('DELETE FROM tst_zavxus WHERE id_zavod IN (?, ?)', [stale.id, later.id]);
+      // ORIS calls stop 5 s before the deadline (each call is capped to end by it).
+      expect(run.budgetHit).toBe(true);
+      expect(elapsed).toBeGreaterThanOrEqual(2000);
+      expect(elapsed).toBeLessThan(12000);
+      expect((await entryRows(stale.id))[0].sync_status).toBe('PENDING_CREATE');
+      expect((await entryRows(later.id))[0].sync_status).toBe('PENDING_CREATE');
+      expect(await remoteClubUsers(request, later.extId)).toEqual([]);
+    } finally {
+      // Clean up so later runs do not keep retrying them.
+      await db.execute('DELETE FROM tst_zavxus WHERE id_zavod IN (?, ?)', [stale.id, later.id]);
+    }
   });
 
 

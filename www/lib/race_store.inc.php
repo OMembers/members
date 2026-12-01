@@ -1,5 +1,9 @@
 <?php
 // Shared race store: insert/update of races from manual pages and ORIS sync.
+require_once dirname(__DIR__) . '/timezone.inc.php';
+
+/** Day-timestamp columns of TBL_RACE: compared by calendar day (MembersSameDay), not by int. */
+const RACE_DAY_COLUMNS = ['datum', 'datum2', 'prihlasky1', 'prihlasky2', 'prihlasky3', 'prihlasky4', 'prihlasky5'];
 
 /** ORIS deadline timestamp -> DB value (normalised to manual-entry 00:00 of previous day). */
 function OrisDeadlineToDb($ts): int
@@ -59,13 +63,13 @@ function createRaceUpdateMap(RaceDTO $raceInfo, array $raceRow, array $raceTypes
 	if ($prihlasky5 != 0) $prihlasky++;
 
 	$modify_flag = ($prihlasky != $raceRow['prihlasky']
-		|| $prihlasky1 != $raceRow['prihlasky1']
-		|| $prihlasky2 != $raceRow['prihlasky2']
-		|| $prihlasky3 != $raceRow['prihlasky3']
-		|| $prihlasky4 != $raceRow['prihlasky4']
-		|| $prihlasky5 != $raceRow['prihlasky5']) ? $GLOBALS['g_modify_flag'][0]['id'] : 0;
+		|| !MembersSameDay($prihlasky1, $raceRow['prihlasky1'])
+		|| !MembersSameDay($prihlasky2, $raceRow['prihlasky2'])
+		|| !MembersSameDay($prihlasky3, $raceRow['prihlasky3'])
+		|| !MembersSameDay($prihlasky4, $raceRow['prihlasky4'])
+		|| !MembersSameDay($prihlasky5, $raceRow['prihlasky5'])) ? $GLOBALS['g_modify_flag'][0]['id'] : 0;
 
-	if ($datum != $raceRow['datum'] || $datum2 != $raceRow['datum2'])
+	if (!MembersSameDay($datum, $raceRow['datum']) || !MembersSameDay($datum2, $raceRow['datum2']))
 		$modify_flag += $GLOBALS['g_modify_flag'][2]['id'];
 
 	$modify_flag = gen_modify_flag_v2b($raceRow['modify_flag'], $modify_flag);
@@ -111,6 +115,9 @@ function getChangedUpdates(array $raceRow, array $update): array
 	$changed = [];
 
 	foreach ($update as $column => $value) {
+		if (in_array($column, RACE_DAY_COLUMNS, true) && MembersSameDay($raceRow[$column], $value)) {
+			continue; // same calendar day stored as midnight of another timezone: not a change
+		}
 		if ((string)$raceRow[$column] !== (string)$value) {
 			$changed[$column] = $value;
 		}

@@ -16,8 +16,9 @@ $sql[0] = "ALTER TABLE `".TBL_RACE."` ADD COLUMN `oris_level` SMALLINT NULL DEFA
 $sql[1] = "ALTER TABLE `".TBL_RACE."` ADD COLUMN `oris_region` VARCHAR(64) NULL DEFAULT NULL AFTER `oris_level`";
 $sql[2] = "ALTER TABLE `".TBL_RACE."` ADD COLUMN `oris_version` VARCHAR(32) NULL DEFAULT NULL AFTER `oris_region`";
 $sql[3] = "ALTER TABLE `".TBL_RACE."` ADD COLUMN `visibility` TINYINT NOT NULL DEFAULT 0 AFTER `oris_version`";
-# *** existujici budouci ORIS zavody zustanou viditelne
-$sql[4] = "UPDATE `".TBL_RACE."` SET `visibility` = 1 WHERE `ext_id` IS NOT NULL AND `ext_id` <> '' AND (`datum` >= UNIX_TIMESTAMP(CURDATE()) OR `datum2` >= UNIX_TIMESTAMP(CURDATE()))";
+# *** existujici budouci ORIS zavody zustanou viditelne (dnesek v casovem pasmu aplikace, ne MySQL)
+$today = mktime(0, 0, 0, (int)date('n'), (int)date('j'), (int)date('Y'));
+$sql[4] = "UPDATE `".TBL_RACE."` SET `visibility` = 1 WHERE `ext_id` IS NOT NULL AND `ext_id` <> '' AND (`datum` >= ".(int)$today." OR `datum2` >= ".(int)$today.")";
 
 //#############################################################################
 

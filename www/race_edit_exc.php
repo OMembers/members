@@ -77,8 +77,9 @@ $result=query_db("SELECT * FROM ".TBL_RACE." WHERE id='$id'");
 $item=mysqli_fetch_array($result);
 if ($item != FALSE)
 {	// zmena terminu prihlasek
-	$modify_flag = ($prihlasky != $item['prihlasky'] || $prihlasky1 != $item['prihlasky1'] || $prihlasky2 != $item['prihlasky2'] || $prihlasky3 != $item['prihlasky3'] || $prihlasky4 != $item['prihlasky4'] || $prihlasky5 != $item['prihlasky5']) ? $g_modify_flag [0]['id'] : 0;
-	if ($datum != $item['datum'] || $datum2 != $item['datum2'])
+	// dates compared by calendar day: a day stored as midnight of another timezone is not a change
+	$modify_flag = ($prihlasky != $item['prihlasky'] || !MembersSameDay($prihlasky1, $item['prihlasky1']) || !MembersSameDay($prihlasky2, $item['prihlasky2']) || !MembersSameDay($prihlasky3, $item['prihlasky3']) || !MembersSameDay($prihlasky4, $item['prihlasky4']) || !MembersSameDay($prihlasky5, $item['prihlasky5'])) ? $g_modify_flag [0]['id'] : 0;
+	if (!MembersSameDay($datum, $item['datum']) || !MembersSameDay($datum2, $item['datum2']))
 	{	// editace duleziteho parametru (terminu zavodu)
 		$modify_flag = $modify_flag + $g_modify_flag [2]['id'];
 	}

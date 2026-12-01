@@ -48,3 +48,30 @@ foreach ($deadlineCases as $name => $case) {
     }
 }
 echo count($deadlineCases) . " ORIS deadline cases passed\n";
+
+// Race dates compared by calendar day (#78): a server that ran in UTC stored UTC midnight,
+// the app now computes Prague midnight for the same day -> no "date changed".
+date_default_timezone_set('UTC');
+$utcMidnight = mktime(0, 0, 0, 12, 20, 2026);          // 2026-12-20 00:00 UTC (old server)
+$utcSummer = mktime(0, 0, 0, 7, 1, 2026);
+date_default_timezone_set('Europe/Prague');
+$pragueMidnight = mktime(0, 0, 0, 12, 20, 2026);       // 2026-12-19 23:00 UTC (new bootstrap)
+$pragueSummer = mktime(0, 0, 0, 7, 1, 2026);
+$pragueNextDay = mktime(0, 0, 0, 12, 21, 2026);
+$stored = ['datum' => (string)$utcMidnight, 'datum2' => '0', 'prihlasky1' => (string)$utcSummer, 'nazev' => 'Závod'];
+$dayCases = [
+    'offsets differ' => [$utcMidnight !== $pragueMidnight, true],
+    'same day winter' => [MembersSameDay($utcMidnight, $pragueMidnight), true],
+    'same day summer' => [MembersSameDay($utcSummer, $pragueSummer), true],
+    'next day differs' => [MembersSameDay($utcMidnight, $pragueNextDay), false],
+    'zero vs zero' => [MembersSameDay(0, '0'), true],
+    'zero vs date' => [MembersSameDay(0, $pragueMidnight), false],
+    'no change detected' => [getChangedUpdates($stored, ['datum' => $pragueMidnight, 'datum2' => 0, 'prihlasky1' => $pragueSummer, 'nazev' => 'Závod']), []],
+    'real change detected' => [getChangedUpdates($stored, ['datum' => $pragueNextDay, 'datum2' => 0, 'prihlasky1' => $pragueSummer, 'nazev' => 'Jiný']), ['datum' => $pragueNextDay, 'nazev' => 'Jiný']],
+];
+foreach ($dayCases as $name => $case) {
+    if ($case[0] !== $case[1]) {
+        throw new RuntimeException('Failed: ' . $name . ' got ' . var_export($case[0], true));
+    }
+}
+echo count($dayCases) . " race day comparison cases passed\n";
