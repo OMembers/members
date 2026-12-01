@@ -91,7 +91,7 @@ if ($kat != '')
 				if ($vysledek != FALSE && ($zaznam = mysqli_fetch_array($vysledek)) != FALSE )
 				{	// latest new == update
 					$previous_state = $zaznam;
-					$sync_status_update = ($has_ext_id && $zaznam['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
+					$sync_status_update = $has_ext_id ? OrisEditSyncStatusSql() : "";
 					$sync_action = ($has_ext_id && $zaznam['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
 					query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', termin='$termin', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql".$sync_status_update." WHERE id='".$zaznam['id']."'");
 					$inserted_or_updated_id = $zaznam['id'];
@@ -115,7 +115,7 @@ if ($kat != '')
 				if ($vysledek != FALSE && ($zaznam = mysqli_fetch_array($vysledek)) != FALSE )
 				{
 					$previous_state = $zaznam;
-					$sync_status_update = ($has_ext_id && $zaznam['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
+					$sync_status_update = $has_ext_id ? OrisEditSyncStatusSql() : "";
 					$sync_action = ($has_ext_id && $zaznam['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
 					query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql".$sync_status_update." WHERE id='".$id_z."'");
 					$inserted_or_updated_id = $id_z;
@@ -132,7 +132,7 @@ if ($kat != '')
 					if ($rowQuery && $syncRow = mysqli_fetch_assoc($rowQuery)) {
 						$syncRes = processEntry($syncRow, $sync_action, $service);
 						if ($syncRes === 'not_open') {
-							$sync_warn_msg = 'Přihláška uložena. Přihlašování na ORIS ještě nezačalo — odešlete ji znovu, až se termín přihlášek otevře.';
+							$sync_warn_msg = OrisNotOpenMessage($id_zav, 'Přihláška uložena. Přihlašování na ORIS ještě nezačalo — odešlete ji znovu, až se termín přihlášek otevře.');
 						} elseif ($syncRes === 'queued') {
 							$sync_warn_msg = 'Přihláška uložena. Synchronizace s ORIS se nezdařila (síťová chyba) — zkuste to prosím znovu.';
 						} elseif ($syncRes !== true && $syncRes !== null) {

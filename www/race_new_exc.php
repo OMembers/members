@@ -30,6 +30,7 @@ require_once ("./sess.inc.php");
 require_once ("./common.inc.php");
 require_once ('./url.inc.php');
 require_once ('./common_race.inc.php');
+require_once ('./lib/race_store.inc.php');
 
 if (!IsLoggedRegistrator())
 {
@@ -79,28 +80,6 @@ if ($datum=='' || ($datum2=='' && $rtype == 1) || $nazev=='')
 }
 else
 {
-	$ext_id=correct_sql_string($ext_id);
-	$datum=correct_sql_string($datum);
-	$datum2=correct_sql_string($datum2);
-	$nazev=correct_sql_string($nazev);
-	$misto=correct_sql_string($misto);
-	$typ0=correct_sql_string($typ0);
-	$typ=correct_sql_string($typ);
-	$zebricek2=correct_sql_string($zebricek2);
-	$ranking=correct_sql_string($ranking);
-	$prihlasky=correct_sql_string($prihlasky);
-	$prihlasky1=correct_sql_string($prihlasky1);
-	$prihlasky2=correct_sql_string($prihlasky2);
-	$prihlasky3=correct_sql_string($prihlasky3);
-	$prihlasky4=correct_sql_string($prihlasky4);
-	$prihlasky5=correct_sql_string($prihlasky5);
-	$etap=correct_sql_string($etap);
-	$oddil=correct_sql_string($oddil);
-	$modify_flag=correct_sql_string($modify_flag);
-	$kategorie=correct_sql_string($kategorie);
-	$poznamka=correct_sql_string($poznamka);
-	$odkaz=correct_sql_string($odkaz);
-	$vicedenni=correct_sql_string($vicedenni);
 	
 	if (!isset($transport))
 		$transport=0;
@@ -112,12 +91,39 @@ else
 
 	$kapacita= (IsSet($kapacita) && is_numeric($kapacita)) ? (int)$kapacita: 0;
 	$entryStart = EntryStart2Sql($entryStart);
-	$entry_start_val = ($entryStart !== '') ? "'".correct_sql_string($entryStart)."'" : "NULL";
 
-	$result=query_db("INSERT INTO ".TBL_RACE." (ext_id, datum, datum2, nazev, misto, typ0, typ, zebricek, ranking, odkaz, prihlasky, prihlasky1, prihlasky2, prihlasky3, prihlasky4, prihlasky5, etap, poznamka, vicedenni, oddil, modify_flag, transport, ubytovani, kapacita, kategorie, entry_start, vedouci, poslano) VALUES ( '$ext_id', '$datum', '$datum2', '$nazev', '$misto', '$typ0', '$typ', '$zebricek2', '$ranking', '$odkaz', '$prihlasky', '$prihlasky1', '$prihlasky2', '$prihlasky3', '$prihlasky4', '$prihlasky5', '$etap', '$poznamka', '$vicedenni', '$oddil', '$modify_flag', '$transport', '$accommodation', $kapacita,'$kategorie', $entry_start_val, 0, 0)")
-		or die("Chyba při provádění dotazu do databáze.");
-	if ($result == FALSE)
-		die ("Nepodařilo se vložit údaje o závodě.");
+	$newId = RaceInsert([
+		'ext_id' => (string)$ext_id,
+		'datum' => $datum,
+		'datum2' => $datum2,
+		'nazev' => (string)$nazev,
+		'misto' => (string)$misto,
+		'typ0' => (string)$typ0,
+		'typ' => (string)$typ,
+		'zebricek' => (string)$zebricek2,
+		'ranking' => (string)$ranking,
+		'odkaz' => (string)$odkaz,
+		'prihlasky' => $prihlasky,
+		'prihlasky1' => $prihlasky1,
+		'prihlasky2' => $prihlasky2,
+		'prihlasky3' => $prihlasky3,
+		'prihlasky4' => $prihlasky4,
+		'prihlasky5' => $prihlasky5,
+		'etap' => (string)$etap,
+		'poznamka' => (string)$poznamka,
+		'vicedenni' => $vicedenni,
+		'oddil' => (string)$oddil,
+		'modify_flag' => $modify_flag,
+		'transport' => $transport,
+		'ubytovani' => $accommodation,
+		'kapacita' => $kapacita,
+		'kategorie' => (string)$kategorie,
+		'entry_start' => ($entryStart !== '') ? $entryStart : null,
+		'vedouci' => 0,
+		'poslano' => 0,
+	]);
+	if ($newId === false)
+		die("Nepodařilo se vložit údaje o závodě.");
 }
 ?>
 <SCRIPT LANGUAGE="JavaScript">

@@ -1129,6 +1129,20 @@ INSERT INTO `tst_xmailinfo` (`id`, `id_user`, `email`, `active_tf`, `active_ch`,
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `tst_race_filter`
+--
+
+CREATE TABLE `tst_race_filter` (
+  `id_user` int(10) UNSIGNED NOT NULL,
+  `regions` varchar(255) NOT NULL DEFAULT '',
+  `zb` tinyint(3) UNSIGNED NOT NULL DEFAULT 1,
+  `hide_mask` int(10) UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id_user`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci COMMENT='osobni filtr zavodu';
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `tst_zavod`
 --
 
@@ -1164,7 +1178,11 @@ CREATE TABLE `tst_zavod` (
   `kapacita` smallint(6) DEFAULT NULL,
   `prihlasenych` smallint(6) NOT NULL DEFAULT 0,
   `cancelled` tinyint(1) NOT NULL DEFAULT 0,
-  `entry_start` datetime DEFAULT NULL
+  `entry_start` datetime DEFAULT NULL,
+  `oris_level` smallint(6) DEFAULT NULL,
+  `oris_region` varchar(64) DEFAULT NULL,
+  `oris_version` varchar(32) DEFAULT NULL,
+  `visibility` tinyint(4) NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci COMMENT='tabulka popisu zavodu';
 
 --

@@ -98,6 +98,37 @@ $g_enable_race_accommodation = true;
 $g_race_accommodation_default = 1;
 $g_enable_race_capacity = true;
 
+// Casove pasmo aplikace (casy v members i v ORISu jsou mistni cas); nezavisle na nastaveni serveru
+$g_timezone = 'Europe/Prague';
+
+// Automaticka synchronizace zavodu z ORIS (vypnuto = puvodni chovani)
+// Autotest only: MEMBERS_ORIS_AUTO_SYNC=0 turns it off for the stack; the per-request
+// header X-Members-Autotest-Oris-Sync: 0 turns it off for one Playwright test (feature-off checks).
+$g_oris_auto_sync = getenv('MEMBERS_ORIS_AUTO_SYNC') !== '0'
+    && ($_SERVER['HTTP_X_MEMBERS_AUTOTEST_ORIS_SYNC'] ?? '') !== '0';
+// Domaci region klubu v ORIS (napr. 'JM'); prazdne = bez regionu
+$g_oris_home_region = 'JM';
+// Kolik dni dopredu synchronizovat zavody z ORIS
+$g_oris_sync_days_ahead = 365;
+// Casovy limit jednoho behu synchronizace v sekundach
+$g_oris_sync_time_budget = 120;
+// Automaticke odeslani cekajicich prihlasek do ORIS po otevreni prihlasek (cron_oris_entries.php)
+// Autotest only: X-Members-Autotest-Oris-Entry-{Delay,Retry-Interval,Retry-Window,Run-Budget} override per request.
+$g_oris_entry_open_delay = 61;      // seconds after ORIS entry start before sending
+$g_oris_entry_retry_interval = 30;  // seconds between retries after opening
+$g_oris_entry_retry_window = 600;   // seconds of retrying after opening, per run
+$g_oris_entry_run_budget = 290;     // max seconds of one run (cron every 5 min: a run ends before the next starts)
+foreach ([
+    'HTTP_X_MEMBERS_AUTOTEST_ORIS_ENTRY_DELAY' => 'g_oris_entry_open_delay',
+    'HTTP_X_MEMBERS_AUTOTEST_ORIS_ENTRY_RETRY_INTERVAL' => 'g_oris_entry_retry_interval',
+    'HTTP_X_MEMBERS_AUTOTEST_ORIS_ENTRY_RETRY_WINDOW' => 'g_oris_entry_retry_window',
+    'HTTP_X_MEMBERS_AUTOTEST_ORIS_ENTRY_RUN_BUDGET' => 'g_oris_entry_run_budget',
+] as $members_autotest_header => $members_autotest_var) {
+    if (isset($_SERVER[$members_autotest_header]) && is_numeric($_SERVER[$members_autotest_header])) {
+        $$members_autotest_var = (int)$_SERVER[$members_autotest_header];
+    }
+}
+
 // Externi informacni system - podporovane hodnoty 'OrisCZConnector' a ''
 $members_autotest_suite = $_SERVER['HTTP_X_MEMBERS_AUTOTEST_SUITE'] ?? '';
 if ($members_autotest_suite === 'no-oris') {

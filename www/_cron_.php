@@ -27,6 +27,7 @@ header("Pragma: no-cache");
 
 require_once (dirname(__FILE__) .'/cfg/_globals.php');
 require_once (dirname(__FILE__) .'/connect.inc.php');
+require_once (dirname(__FILE__) .'/race_view.inc.php');
 
 if (php_sapi_name() !== 'cli') {
     if (!isset($_GET['secret']) || $_GET['secret'] !== $g_cron_secret) {
@@ -227,6 +228,26 @@ $curr_date = GetCurrentDate();
 
 $logme->writeline('Processing date: '.Date2String($curr_date));
 
+// Automaticka synchronizace zavodu z ORIS (#78) - pred generovanim emailu, at jsou nove zavody v souhrnu
+$oris_sync = null;
+if (!empty($g_oris_auto_sync))
+{
+	try
+	{
+		require_once(dirname(__FILE__) . '/cron_oris_sync.php');
+		$oris_sync = cron_oris_sync(true);
+		$oris_sync_summary = cron_oris_sync_summary($oris_sync);
+		echo($oris_sync_summary."<br>\n");
+		$logme->writeline($oris_sync_summary);
+	}
+	catch (Throwable $e)
+	{
+		$oris_sync = null;
+		echo("ORIS sync failed.<br>\n");
+		$logme->writeline('ORIS sync failed: '.$e->getMessage());
+	}
+}
+
 $d1 = $curr_date;
 $query_m='SELECT * FROM '.TBL_MAILINFO.' ORDER BY `id`';
 $query_r='SELECT * FROM '.TBL_RACE.' WHERE datum >= '.$curr_date.' AND (prihlasky > 0 OR modify_flag > 0) ORDER BY datum';
@@ -263,6 +284,8 @@ if (mysqli_num_rows($vysledek_m) > 0)
 	while ($zaznam_m=mysqli_fetch_array($vysledek_m))
 	{
 		$cnt_tested++;
+		// zavody v e-mailech sleduji vychozi pohled "Nase zavody" (#78)
+		$races_for_user = RaceDefaultViewFilter($races, (int)$zaznam_m['id_user']);
 /*
 		echo('Email - '.$zaznam_m['email'].'<br>');
 //		print_r($zaznam_m);
@@ -303,19 +326,19 @@ if (mysqli_num_rows($vysledek_m) > 0)
 			$active = false;
 			$lines = array();
 //			echo("Aktivní - Blížící se konec termínu přihlášek<br>\n");
-			for($ii = 0; $ii < sizeof($races); $ii++)
+			for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 			{
-				$new_reg = _GetNewReg($races[$ii],$curr_date);
+				$new_reg = _GetNewReg($races_for_user[$ii],$curr_date);
 /*
 				print_r($new_reg);
 				echo(' | ');
-				echo GetRaceTypeName($races[$ii]['typ']);
+				echo GetRaceTypeName($races_for_user[$ii]['typ']);
 				echo(' | ');
-				echo GetZebricekName2($races[$ii]['zebricek']);
+				echo GetZebricekName2($races_for_user[$ii]['zebricek']);
 				echo("<br>\n");
 */
-				$match_type = MatchRaceType($races[$ii]['typ'], $zaznam_m['type']);
-				$match_sub_type = MatchRaceSubType($races[$ii]['zebricek'], $zaznam_m['sub_type']);
+				$match_type = MatchRaceType($races_for_user[$ii]['typ'], $zaznam_m['type']);
+				$match_sub_type = MatchRaceSubType($races_for_user[$ii]['zebricek'], $zaznam_m['sub_type']);
 				
 				if ($new_reg[0] != 0 && $match_type && $match_sub_type)
 				{
@@ -324,13 +347,13 @@ if (mysqli_num_rows($vysledek_m) > 0)
 					if ($diff == $zaznam_m['daysbefore'])
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - priblizil se termin prihlasek<br>');
-						$lines[] = GetMailRaceInfoLineTf($races[$ii],$new_reg);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - priblizil se termin prihlasek<br>');
+						$lines[] = GetMailRaceInfoLineTf($races_for_user[$ii],$new_reg);
 					}
 					else if ($diff < $zaznam_m['daysbefore'])
 					{
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - vice se priblizil termin prihlasek<br>');
-						$lines[] = GetMailRaceInfoLineTf($races[$ii],$new_reg);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - vice se priblizil termin prihlasek<br>');
+						$lines[] = GetMailRaceInfoLineTf($races_for_user[$ii],$new_reg);
 					}
 				}
 			}
@@ -349,13 +372,13 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				// zmena terminu prihlasek
 				$active = false;
 				$lines = array();
-				for($ii = 0; $ii < sizeof($races); $ii++)
+				for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 				{
-					if (($races[$ii]['modify_flag'] & $g_racetype[0]['id']) != 0) 
+					if (($races_for_user[$ii]['modify_flag'] & $g_racetype[0]['id']) != 0) 
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - doslo ke zmene - ('.$races[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races[$ii]['modify_flag']).'<br>');
-						$lines[] = GetMailRaceInfoLine($races[$ii]);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - doslo ke zmene - ('.$races_for_user[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races_for_user[$ii]['modify_flag']).'<br>');
+						$lines[] = GetMailRaceInfoLine($races_for_user[$ii]);
 					}
 				}
 				if($active) // add to msg
@@ -372,13 +395,13 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				// pridani zavodu
 				$active = false;
 				$lines = array();
-				for($ii = 0; $ii < sizeof($races); $ii++)
+				for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 				{
-					if (($races[$ii]['modify_flag'] & $g_racetype[1]['id']) != 0)
+					if (($races_for_user[$ii]['modify_flag'] & $g_racetype[1]['id']) != 0)
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - doslo ke zmene - ('.$races[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races[$ii]['modify_flag']).'<br>');
-						$lines[] = GetMailRaceInfoLine($races[$ii]);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - doslo ke zmene - ('.$races_for_user[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races_for_user[$ii]['modify_flag']).'<br>');
+						$lines[] = GetMailRaceInfoLine($races_for_user[$ii]);
 					}
 				}
 				if($active) // add to msg
@@ -395,13 +418,13 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				// zmena terminu zavodu
 				$active = false;
 				$lines = array();
-				for($ii = 0; $ii < sizeof($races); $ii++)
+				for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 				{
-					if (($races[$ii]['modify_flag'] & $g_racetype[2]['id']) != 0)
+					if (($races_for_user[$ii]['modify_flag'] & $g_racetype[2]['id']) != 0)
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - doslo ke zmene - ('.$races[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races[$ii]['modify_flag']).'<br>');
-						$lines[] = GetMailRaceInfoLine($races[$ii]);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - doslo ke zmene - ('.$races_for_user[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races_for_user[$ii]['modify_flag']).'<br>');
+						$lines[] = GetMailRaceInfoLine($races_for_user[$ii]);
 					}
 				}
 				if($active) // add to msg
@@ -418,9 +441,9 @@ if (mysqli_num_rows($vysledek_m) > 0)
 			$active = false;
 			$lines = array();
 //			echo("Aktivní - Upozornit, že uplynul termín (reg)<br>\n");
-			for($ii = 0; $ii < sizeof($races); $ii++)
+			for($ii = 0; $ii < sizeof($races_for_user); $ii++)
 			{
-				$old_reg = _GetOldReg($races[$ii],$curr_date);
+				$old_reg = _GetOldReg($races_for_user[$ii],$curr_date);
 //				print_r($old_reg);
 				if ($old_reg[0] != 0)
 				{
@@ -429,8 +452,8 @@ if (mysqli_num_rows($vysledek_m) > 0)
 					if ($diff == 1)
 					{
 						$active = $send_email = true;
-//						echo('* Zavod - '.$races[$ii]['nazev'].' - vcera byl termin prihlasek<br>');
-						$lines[] = GetMailRaceInfoLine($races[$ii]);
+//						echo('* Zavod - '.$races_for_user[$ii]['nazev'].' - vcera byl termin prihlasek<br>');
+						$lines[] = GetMailRaceInfoLine($races_for_user[$ii]);
 					}
 				}
 			}
@@ -513,6 +536,35 @@ if (mysqli_num_rows($vysledek_m) > 0)
 	echo('</pre>');
 */	
 	// test
+}
+
+// Seeding (prvni synchronizace z ORIS, i pres vice neukoncenych behu) je tichy - po dokonceni z cronu jeden informacni email
+if ($oris_sync !== null && $oris_sync['seeding_completed'] && $oris_sync['seeded_total'] > 0)
+{
+	$seed_msg = 'Importováno '.$oris_sync['seeded_total'].' závodů z ORISu'.EMAIL_ENDL.$g_baseadr.EMAIL_ENDL;
+	$seed_msg .= EMAIL_ENDL.DIV_LINE.EMAIL_ENDL;
+	$seed_msg .= 'Vygenerováno dne '.Date2String($curr_date).EMAIL_ENDL;
+	$seed_msg .= 'Změnu a případné zrušení zasílaných informací provedete přes přihláškový systém oddílu '.$g_shortcut.'.'.EMAIL_ENDL;
+	$seed_msg .= 'Nejlépe přímo na adrese '.$g_baseadr.EMAIL_ENDL;
+	$seed_sent = array();
+	// jen odberatele upozorneni na pridane zavody (stejny filtr jako bezny prehled zmen)
+	$vysledek_s = query_db('SELECT DISTINCT email FROM '.TBL_MAILINFO." WHERE email <> '' AND active_ch = 1 AND (ch_data & ".(int)$g_modify_flag[1]['id'].") <> 0");
+	if ($vysledek_s != FALSE)
+	{
+		while ($zaznam_s = mysqli_fetch_assoc($vysledek_s))
+		{
+			foreach (GetAllEmails($zaznam_s['email']) as $item)
+			{
+				$key = strtolower($item);
+				if (isset($seed_sent[$key]))
+					continue;
+				$seed_sent[$key] = true;
+				GenerateEmail($item,$seed_msg);
+				$cnt_send++;
+			}
+		}
+	}
+	$logme->writeline('ORIS seeding email sent to '.count($seed_sent).' addresses.');
 }
 
 if (!defined('_CRON_DEBUG_SEND_'))

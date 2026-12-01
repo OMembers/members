@@ -40,8 +40,8 @@ if (mysqli_num_rows($vysledek) > 0)
 			if ($si_chip != $old_chip)
 			{
 				$sync_status_update = "";
-				if ($has_ext_id && $zaznam['sync_status'] !== 'PENDING_CREATE') {
-					$sync_status_update = ", `sync_status`='PENDING_UPDATE'";
+				if ($has_ext_id) {
+					$sync_status_update = OrisEditSyncStatusSql();
 				}
 				$result=query_db('UPDATE '.TBL_ZAVXUS.' SET `si_chip`= '.$si_chip.$sync_status_update.' WHERE `id_zavod` = '.$id_zav.' AND `id_user` = '.$user)
 					or die("Chyba při provádění dotazu do databáze.");
@@ -68,7 +68,7 @@ if ($has_ext_id && count($sync_queue) > 0) {
 			if ($rowQuery && $syncRow = mysqli_fetch_assoc($rowQuery)) {
 				$syncRes = processEntry($syncRow, $sq['action'], $service);
 				if ($syncRes === 'not_open') {
-					$sync_warns[] = "Záznam " . $sq['id'] . ": Přihlašování na ORIS ještě nezačalo — čip bude odeslán, až se termín přihlášek otevře.";
+					$sync_warns[] = "Záznam " . $sq['id'] . ": " . OrisNotOpenMessage($id_zav, "Přihlašování na ORIS ještě nezačalo — čip bude odeslán, až se termín přihlášek otevře.");
 				} elseif ($syncRes === 'queued') {
 					$sync_warns[] = "Záznam " . $sq['id'] . ": Synchronizace s ORIS se nezdařila (síťová chyba) — zkuste to prosím znovu.";
 				} elseif ($syncRes !== true && $syncRes !== null) {

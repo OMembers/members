@@ -25,12 +25,14 @@ $accommodation = $_REQUEST['accommodation'] ?? null;
 $kapacita = $_REQUEST['kapacita'] ?? null;
 $cancelled = $_REQUEST['cancelled'] ?? null;
 $entryStart = $_REQUEST['entryStart'] ?? null;
+$visibility = $_REQUEST['visibility'] ?? null;
 
 require_once ("./connect.inc.php");
 require_once ("./sess.inc.php");
 require_once ("./common.inc.php");
 require_once ("./common_race.inc.php");
 require_once ('./url.inc.php');
+require_once ('./lib/race_visibility.php');
 
 if (!IsLoggedRegistrator())
 {
@@ -75,8 +77,9 @@ $result=query_db("SELECT * FROM ".TBL_RACE." WHERE id='$id'");
 $item=mysqli_fetch_array($result);
 if ($item != FALSE)
 {	// zmena terminu prihlasek
-	$modify_flag = ($prihlasky != $item['prihlasky'] || $prihlasky1 != $item['prihlasky1'] || $prihlasky2 != $item['prihlasky2'] || $prihlasky3 != $item['prihlasky3'] || $prihlasky4 != $item['prihlasky4'] || $prihlasky5 != $item['prihlasky5']) ? $g_modify_flag [0]['id'] : 0;
-	if ($datum != $item['datum'] || $datum2 != $item['datum2'])
+	// dates compared by calendar day: a day stored as midnight of another timezone is not a change
+	$modify_flag = ($prihlasky != $item['prihlasky'] || !MembersSameDay($prihlasky1, $item['prihlasky1']) || !MembersSameDay($prihlasky2, $item['prihlasky2']) || !MembersSameDay($prihlasky3, $item['prihlasky3']) || !MembersSameDay($prihlasky4, $item['prihlasky4']) || !MembersSameDay($prihlasky5, $item['prihlasky5'])) ? $g_modify_flag [0]['id'] : 0;
+	if (!MembersSameDay($datum, $item['datum']) || !MembersSameDay($datum2, $item['datum2']))
 	{	// editace duleziteho parametru (terminu zavodu)
 		$modify_flag = $modify_flag + $g_modify_flag [2]['id'];
 	}
@@ -128,7 +131,12 @@ else
 	$entryStart = EntryStart2Sql($entryStart);
 	$entry_start_val = ($entryStart !== '') ? "'".correct_sql_string($entryStart)."'" : "NULL";
 
-	$result=query_db("UPDATE ".TBL_RACE." SET ext_id='$ext_id', datum='$datum', datum2='$datum2', nazev='$nazev', misto='$misto', typ0='$typ0', typ='$typ', zebricek='$zebricek2', ranking='$ranking', prihlasky='$prihlasky', odkaz='$odkaz', prihlasky1='$prihlasky1', prihlasky2='$prihlasky2', prihlasky3='$prihlasky3', prihlasky4='$prihlasky4', prihlasky5='$prihlasky5', etap='$etap', poznamka='$poznamka', oddil='$oddil', modify_flag='$modify_flag', transport='$transport',  ubytovani='$accommodation', kapacita=$kapacitaSql, cancelled='$cancelled', entry_start=$entry_start_val WHERE id='$id'")
+	// Per-race visibility override (#78): only when the feature is on and the field was posted.
+	$visibilitySql = '';
+	if (!empty($g_oris_auto_sync) && isset($visibility) && is_numeric($visibility))
+		$visibilitySql = ", visibility=".max(RV_SHOW_AUTO, min(RV_HIDE_ALWAYS, (int)$visibility));
+
+	$result=query_db("UPDATE ".TBL_RACE." SET ext_id='$ext_id', datum='$datum', datum2='$datum2', nazev='$nazev', misto='$misto', typ0='$typ0', typ='$typ', zebricek='$zebricek2', ranking='$ranking', prihlasky='$prihlasky', odkaz='$odkaz', prihlasky1='$prihlasky1', prihlasky2='$prihlasky2', prihlasky3='$prihlasky3', prihlasky4='$prihlasky4', prihlasky5='$prihlasky5', etap='$etap', poznamka='$poznamka', oddil='$oddil', modify_flag='$modify_flag', transport='$transport',  ubytovani='$accommodation', kapacita=$kapacitaSql, cancelled='$cancelled', entry_start=$entry_start_val$visibilitySql WHERE id='$id'")
 		or die("Chyba při provádění dotazu do databáze.");
 	if ($result == FALSE)
 		die ("Nepodařilo se změnit údaje o závodě.");

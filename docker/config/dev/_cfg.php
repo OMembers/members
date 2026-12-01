@@ -98,6 +98,23 @@ $g_enable_race_accommodation = true;
 $g_race_accommodation_default = 1;
 $g_enable_race_capacity = true;
 
+// Casove pasmo aplikace (casy v members i v ORISu jsou mistni cas); nezavisle na nastaveni serveru
+$g_timezone = 'Europe/Prague';
+
+// Automaticka synchronizace zavodu z ORIS (vypnuto = puvodni chovani)
+$g_oris_auto_sync = true;
+// Domaci region klubu v ORIS (napr. 'JM'); prazdne = bez regionu
+$g_oris_home_region = 'JM';
+// Kolik dni dopredu synchronizovat zavody z ORIS
+$g_oris_sync_days_ahead = 365;
+// Casovy limit jednoho behu synchronizace v sekundach
+$g_oris_sync_time_budget = 120;
+// Automaticke odeslani cekajicich prihlasek do ORIS po otevreni prihlasek (cron_oris_entries.php)
+$g_oris_entry_open_delay = 61;      // seconds after ORIS entry start before sending
+$g_oris_entry_retry_interval = 30;  // seconds between retries after opening
+$g_oris_entry_retry_window = 600;   // seconds of retrying after opening, per run
+$g_oris_entry_run_budget = 290;     // max seconds of one run (cron every 5 min: a run ends before the next starts)
+
 // Externi informacni system - podporovane hodnoty 'OrisCZConnector' a ''
 $g_external_is_connector = 'OrisCZConnector';
 // Identifikator oddilu v informacnim systemu
