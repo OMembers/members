@@ -31,3 +31,20 @@ foreach ($cases as $name => $case) {
     }
 }
 echo count($cases) . " race store limit cases passed\n";
+
+// OrisDeadlineToDb output is fixed (verified by the user, #78): UTC day of the timestamp minus one day.
+// ORIS '2026-12-20 23:59:59' gives the same DB value whether parsed in UTC or Europe/Prague.
+$deadlineCases = [
+    'Prague 23:59:59' => [1797807599, 1797638400],
+    'UTC 23:59:59' => [1797811199, 1797638400],
+    'summer noon' => [1782900000, 1782777600],
+    'Prague 00:30 (previous UTC day)' => [1797723000, 1797552000],
+    'empty' => [0, 0],
+    'null' => [null, 0],
+];
+foreach ($deadlineCases as $name => $case) {
+    if (OrisDeadlineToDb($case[0]) !== $case[1]) {
+        throw new RuntimeException('Failed: OrisDeadlineToDb ' . $name . ' got ' . var_export(OrisDeadlineToDb($case[0]), true));
+    }
+}
+echo count($deadlineCases) . " ORIS deadline cases passed\n";

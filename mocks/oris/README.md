@@ -71,7 +71,8 @@ ORIS-compatible `createEntry` and `updateEntry` calls accept stage flags such as
 For relay races (ORIS level `7`, `ČPŠ` / Czech Relay Cup), `createEntry` always returns the ORIS
 closed-registration response because relay teams and legs use a different ORIS API.
 `createEntry` and `updateEntry` also return the closed-registration response (`Status: Mimo termín přihlášek`)
-before the event's `EntryStart` and after its last entry deadline (times compared as UTC).
+before the event's `EntryStart` and after its last entry deadline. These times are Czech local time like in ORIS
+(`ORIS_MOCK_TIMEZONE`, default `Europe/Prague`), independent of the container timezone.
 
 The API log path can be overridden with `ORIS_MOCK_API_LOG_FILE`.
 

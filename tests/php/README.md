@@ -37,3 +37,11 @@ service and a second DB connection: the per-entry lock (timeout, row deleted bef
 lock, create switched to update), an edit made during a send ending as `PENDING_UPDATE`,
 cancelling the ORIS entry of a row removed during its send, the sign-off helper and the
 once-per-pass club entries lookup.
+
+```sh
+php tests/php/timezone.php
+```
+
+Covers the app timezone helpers in `www/timezone.inc.php`: ORIS / members local
+datetimes are parsed in `$g_timezone` (default `Europe/Prague`) even when the server
+default timezone is UTC. `race-store-limits.php` also pins the `OrisDeadlineToDb` output.

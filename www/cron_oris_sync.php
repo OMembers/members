@@ -15,6 +15,7 @@ if (!defined('__HIDE_TEST__')) exit;
 if (!isset($g_external_is_connector))
 	require_once dirname(__FILE__) . '/cfg/_cfg.php';
 require_once dirname(__FILE__) . '/connectors.php';
+require_once dirname(__FILE__) . '/timezone.inc.php';
 require_once dirname(__FILE__) . '/url.inc.php';
 require_once dirname(__FILE__) . '/lib/race_visibility.php';
 require_once dirname(__FILE__) . '/lib/race_store.inc.php';
@@ -342,7 +343,7 @@ function cron_oris_sync_update(int $raceId, string $extId, ?string $version, Rac
 
 	if (array_key_exists('entry_start', $changed)) {
 		$newEntryStart = $changed['entry_start'];
-		$entryStartOpen = empty($newEntryStart) || strtotime($newEntryStart) <= time();
+		$entryStartOpen = empty($newEntryStart) || OrisLocalTimestamp($newEntryStart) <= time();
 		if ($entryStartOpen) {
 			$flush = FlushPendingOrisEntries($raceId);
 			$result['pending']['ok'] += $flush['ok'];

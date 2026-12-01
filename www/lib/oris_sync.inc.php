@@ -1,5 +1,6 @@
 <?php
 require_once("connect.inc.php");
+require_once(dirname(__DIR__) . "/timezone.inc.php");
 require_once("lib/OrisIntegrationService.php");
 require_once __DIR__ . "/oris_entry_lookup.php";
 require_once("oris_user.class.php");
@@ -241,13 +242,13 @@ function OrisEntriesNotOpenYet($service, $comp) {
     } catch (Exception $e) {
         return true; // unverifiable: keep the sign-up waiting rather than dropping it
     }
-    $start = !empty($event['EntryStart']) ? strtotime($event['EntryStart']) : false;
+    $start = !empty($event['EntryStart']) ? OrisLocalTimestamp($event['EntryStart']) : false; // ORIS: Czech local time
     if ($start !== false && $start > time()) {
         return true;
     }
     $deadlines = [];
     foreach (['EntryDate1', 'EntryDate2', 'EntryDate3'] as $field) {
-        $ts = !empty($event[$field]) ? strtotime($event[$field]) : false;
+        $ts = !empty($event[$field]) ? OrisLocalTimestamp($event[$field]) : false;
         if ($ts !== false) {
             $deadlines[] = $ts;
         }
@@ -459,7 +460,7 @@ function processEntryLocked($row, $action, $service) {
     // Check if ORIS entries are open yet
     $entryStart = $raceRow['entry_start'] ?? null;
     if (!empty($entryStart)) {
-        $entryStartTs = strtotime($entryStart);
+        $entryStartTs = OrisLocalTimestamp($entryStart); // stored ORIS local time
         if ($entryStartTs !== false && $entryStartTs > time()) {
             return 'not_open';
         }
@@ -674,9 +675,9 @@ function OrisNotOpenMessage($raceId, $oldMessage) {
     $msg = 'Přihláška uložena. Do ORISu bude odeslána automaticky po otevření přihlášek';
     $res = query_db("SELECT `entry_start` FROM `" . TBL_RACE . "` WHERE `id` = " . (int)$raceId);
     $row = ($res !== false) ? mysqli_fetch_assoc($res) : null;
-    $ts = !empty($row['entry_start']) ? strtotime($row['entry_start']) : false;
+    $ts = !empty($row['entry_start']) ? OrisLocalTimestamp($row['entry_start']) : false;
     if ($ts !== false) {
-        $msg .= ' (' . date('d.m.Y H:i', $ts) . ')';
+        $msg .= ' (' . MembersLocalDateTime($ts, 'd.m.Y H:i') . ')';
     }
     return $msg . '.';
 }

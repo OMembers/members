@@ -117,7 +117,7 @@ else {
 		$syncNote = '';
 		if (array_key_exists('entry_start', $changedUpdates)) {
 			$newEntryStart = $changedUpdates['entry_start'];
-			$entryStartOpen = empty($newEntryStart) || strtotime($newEntryStart) <= time();
+			$entryStartOpen = empty($newEntryStart) || OrisLocalTimestamp($newEntryStart) <= time();
 			if ($entryStartOpen) {
 				$flush = FlushPendingOrisEntries((int)$race_id);
 				if ($flush['ok'] > 0 || $flush['failed'] > 0) {

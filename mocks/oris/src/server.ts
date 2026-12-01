@@ -103,6 +103,8 @@ type ServiceRow = MockRow & {
 };
 
 const config = {
+  // ORIS datetimes (EntryStart, EntryDate1..3) are Czech local time, like real ORIS.
+  timezone: process.env.ORIS_MOCK_TIMEZONE ?? 'Europe/Prague',
   host: process.env.ORIS_MOCK_HOST ?? '0.0.0.0',
   port: parseInt(process.env.ORIS_MOCK_PORT ?? '10301', 10),
   dbHost: process.env.ORIS_MOCK_DB_HOST ?? 'db',
@@ -1125,6 +1127,23 @@ async function findEventByClass(classId: string): Promise<JsonObject | null> {
   return classRows[0] ? getEvent(classRows[0].event_id) : null;
 }
 
+/** Offset of config.timezone from UTC at the given moment, in ms. */
+function zoneOffsetMs(epochMs: number): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: config.timezone, hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(epochMs));
+  const p = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, Number(part.value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(epochMs / 1000) * 1000;
+}
+
+/** ORIS local datetime ('YYYY-MM-DDTHH:MM:SS', config.timezone) -> epoch ms, NaN when invalid. */
+function orisLocalToEpoch(local: string): number {
+  const asUtc = Date.parse(`${local}Z`);
+  if (!Number.isFinite(asUtc)) return NaN;
+  return asUtc - zoneOffsetMs(asUtc - zoneOffsetMs(asUtc));
+}
+
 type EntryMutationValidation =
   | { type: 'ok' }
   | { type: 'closedRegistration' }
@@ -1159,7 +1178,7 @@ function validateEntryMutation(
   // Entries are refused before the entry window opens, like real ORIS ("Mimo termín přihlášek").
   const entryStart = normalizeDateTimeValue(event.EntryStart).replace(' ', 'T');
   if (entryStart) {
-    const entryStartTimestamp = Date.parse(`${entryStart}Z`);
+    const entryStartTimestamp = orisLocalToEpoch(entryStart);
     if (Number.isFinite(entryStartTimestamp) && entryStartTimestamp > Date.now()) {
       return { type: 'closedRegistration' };
     }
@@ -1172,7 +1191,7 @@ function validateEntryMutation(
   ].flatMap((value) => {
     const deadline = normalizeDateTimeValue(value).replace(' ', 'T');
     if (!deadline) return [];
-    const timestamp = Date.parse(`${deadline}Z`);
+    const timestamp = orisLocalToEpoch(deadline);
     return Number.isFinite(timestamp) ? [timestamp] : [];
   });
   const deadline = Math.max(...deadlineTimestamps);

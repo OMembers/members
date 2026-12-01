@@ -1,5 +1,7 @@
 <?php if (!defined("__HIDE_TEST__")) exit; /* zamezeni samostatneho vykonani */ ?>
 <?
+require_once(dirname(__FILE__) . '/timezone.inc.php');
+MembersApplyTimezone();
 //--------------------------
 
 function LogToFile($file,$msg)
