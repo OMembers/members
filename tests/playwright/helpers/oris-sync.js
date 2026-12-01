@@ -53,6 +53,32 @@ async function runCron(request) {
   return { text, sync: parseSyncLine(text) };
 }
 
+const ENTRIES_LINE = /ORIS entries: races=(\d+) ok=(\d+) failed=(\d+) pending=(\d+) locked=([01]) enabled=([01])/;
+
+// Runs the ORIS entries cron (www/cron_oris_entries.php) over HTTP like the hosting scheduler.
+// headers: autotest overrides, e.g. X-Members-Autotest-Oris-Entry-Lookahead.
+async function runEntriesCron(request, headers = {}) {
+  const secret = process.env.PLAYWRIGHT_CRON_SECRET || cfgSetting('g_cron_secret');
+  const response = await request.get(`cron_oris_entries.php?secret=${encodeURIComponent(secret)}`, { headers, timeout: 240000 });
+  const text = await response.text();
+  if (!response.ok()) {
+    throw new Error(`cron_oris_entries.php failed with HTTP ${response.status()}: ${text.slice(0, 500)}`);
+  }
+  const match = text.match(ENTRIES_LINE);
+  if (!match) {
+    throw new Error(`cron_oris_entries.php output has no summary line:\n${text.slice(0, 2000)}`);
+  }
+  return {
+    text,
+    races: Number(match[1]),
+    ok: Number(match[2]),
+    failed: Number(match[3]),
+    pending: Number(match[4]),
+    locked: match[5] === '1',
+    enabled: match[6] === '1',
+  };
+}
+
 async function mailpitMessagesTo(request, recipient) {
   const response = await request.get(`${MAILPIT_BASE_URL}/api/v1/messages?limit=1000`);
   if (!response.ok()) {
@@ -121,6 +147,7 @@ module.exports = {
   mailpitMessagesTo,
   parseSyncLine,
   runCron,
+  runEntriesCron,
   todayUnix,
   waitForMailTo,
 };

@@ -20,6 +20,7 @@ const {
   getOrisApiClubUserList,
   getOrisApiEvent,
   getOrisApiEventEntries,
+  getOrisMockRaceEntries,
   getOrisMockSettings,
   setOrisMockSettings,
   updateOrisMockRace,
@@ -36,6 +37,7 @@ const {
   insertMailSubscriber,
   mailpitMessagesTo,
   runCron,
+  runEntriesCron,
   todayUnix,
   waitForMailTo,
 } = require('./helpers/oris-sync');
@@ -360,6 +362,70 @@ test.describe('Oris Connector Errors', () => {
       if (raceId) {
         await db.execute('DELETE FROM tst_zavod WHERE id = ?', [raceId]);
       }
+      await db.end();
+    }
+  });
+
+  // Entries cron (#78): while ORIS is down the waiting entry stays pending and is retried
+  // every retry interval; once ORIS recovers within the retry window it is sent in the same run.
+  test('entries cron retries while ORIS is down and sends the entry after recovery', async ({ request }) => {
+    const db = await connectMembersDb();
+    const user = { id: null, reg: '9966', clubUserId: '39966', marker: 'playwright-oris-entry-retry-78' };
+    const utc = (seconds) => new Date(Math.floor(Date.now() / 1000) * 1000 + seconds * 1000)
+      .toISOString().slice(0, 19).replace('T', ' ');
+    let raceId;
+    try {
+      await createOrisMockUser(request, {
+        userId: `2${user.reg}`, clubUserId: user.clubUserId, regNo: `ZBM${user.reg}`, firstName: 'Retry', lastName: 'Opening',
+      });
+      await db.execute('DELETE FROM tst_users WHERE sort_name = ?', [user.marker]);
+      const [userInsert] = await db.execute(
+        'INSERT INTO tst_users (prijmeni, jmeno, reg, sort_name, hidden, mesto, psc, rc) VALUES (?, ?, ?, ?, 1, ?, ?, ?)',
+        ['Opening', 'Retry', user.reg, user.marker, '', '', ''],
+      );
+      user.id = userInsert.insertId;
+      const entryStart = utc(-2);
+      const mockRace = await createOrisMockRace(request, {
+        name: `Playwright ORIS entries retry ${state.runId}`,
+        date: syncWindowDate(30),
+        entryStart,
+        entryDate1: utc(20 * 86400),
+      });
+      const extId = String(mockRace.race.ID);
+      const [insert] = await db.execute(
+        `INSERT INTO tst_zavod (ext_id, datum, nazev, misto, typ, typ0, kategorie, poznamka, vedouci, poslano, modify_flag, transport, ubytovani, entry_start)
+         VALUES (?, ?, ?, 'Retry', 'ob', 'Z', 'H21C;D21C', '', 0, 0, 0, 0, 0, ?)`,
+        [extId, todayUnix() + 30 * 86400, `Playwright ORIS entries retry ${state.runId}`, entryStart],
+      );
+      raceId = insert.insertId;
+      await db.execute("INSERT INTO tst_zavxus (id_user, id_zavod, kat, sync_status) VALUES (?, ?, 'H21C', 'PENDING_CREATE')", [user.id, raceId]);
+
+      await setOrisMockSettings(request, { mode: 'service_down', forceStatusCode: 503 });
+      const startedAt = Date.now();
+      const running = runEntriesCron(request, {
+        'X-Members-Autotest-Oris-Entry-Delay': '0',
+        'X-Members-Autotest-Oris-Entry-Lookahead': '0',
+        'X-Members-Autotest-Oris-Entry-Retry-Interval': '1',
+        'X-Members-Autotest-Oris-Entry-Retry-Window': '20',
+      });
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await setOrisMockSettings(request, { mode: 'normal' });
+      const run = await running;
+
+      expect(Date.now() - startedAt).toBeGreaterThanOrEqual(3000);
+      expect(run.ok).toBeGreaterThanOrEqual(1);
+      const [[row]] = await db.execute('SELECT sync_status, entry_id FROM tst_zavxus WHERE id_zavod = ?', [raceId]);
+      expect(row.sync_status).toBe('SYNCED');
+      expect(row.entry_id).toBeTruthy();
+      const { entries } = await getOrisMockRaceEntries(request, extId);
+      expect(entries.map((entry) => String(entry.ClubUserID))).toEqual([user.clubUserId]);
+    } finally {
+      await setOrisMockSettings(request, { mode: 'normal' });
+      if (raceId) {
+        await db.execute('DELETE FROM tst_zavxus WHERE id_zavod = ?', [raceId]);
+        await db.execute('DELETE FROM tst_zavod WHERE id = ?', [raceId]);
+      }
+      await db.execute('DELETE FROM tst_users WHERE sort_name = ?', [user.marker]);
       await db.end();
     }
   });
