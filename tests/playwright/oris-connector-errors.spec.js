@@ -36,6 +36,7 @@ const {
   connectMembersDb,
   insertMailSubscriber,
   mailpitMessagesTo,
+  appDateTimeIn,
   runCron,
   runEntriesCron,
   todayUnix,
@@ -371,8 +372,7 @@ test.describe('Oris Connector Errors', () => {
   test('entries cron retries while ORIS is down and sends the entry after recovery', async ({ request }) => {
     const db = await connectMembersDb();
     const user = { id: null, reg: '9966', clubUserId: '39966', marker: 'playwright-oris-entry-retry-78' };
-    const utc = (seconds) => new Date(Math.floor(Date.now() / 1000) * 1000 + seconds * 1000)
-      .toISOString().slice(0, 19).replace('T', ' ');
+    const utc = appDateTimeIn; // Czech local time, like ORIS
     let raceId;
     try {
       await createOrisMockUser(request, {
@@ -404,7 +404,7 @@ test.describe('Oris Connector Errors', () => {
       const startedAt = Date.now();
       const running = runEntriesCron(request, {
         'X-Members-Autotest-Oris-Entry-Delay': '0',
-        'X-Members-Autotest-Oris-Entry-Lookahead': '0',
+        'X-Members-Autotest-Oris-Entry-Run-Budget': '25',
         'X-Members-Autotest-Oris-Entry-Retry-Interval': '1',
         'X-Members-Autotest-Oris-Entry-Retry-Window': '20',
       });

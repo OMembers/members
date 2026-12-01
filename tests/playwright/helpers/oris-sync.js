@@ -53,10 +53,10 @@ async function runCron(request) {
   return { text, sync: parseSyncLine(text) };
 }
 
-const ENTRIES_LINE = /ORIS entries: races=(\d+) ok=(\d+) failed=(\d+) pending=(\d+) locked=([01]) enabled=([01])/;
+const ENTRIES_LINE = /ORIS entries: races=(\d+) ok=(\d+) failed=(\d+) pending=(\d+) locked=([01]) budget_hit=([01]) enabled=([01])/;
 
 // Runs the ORIS entries cron (www/cron_oris_entries.php) over HTTP like the hosting scheduler.
-// headers: autotest overrides, e.g. X-Members-Autotest-Oris-Entry-Lookahead.
+// headers: autotest overrides, e.g. X-Members-Autotest-Oris-Entry-Run-Budget.
 async function runEntriesCron(request, headers = {}) {
   const secret = process.env.PLAYWRIGHT_CRON_SECRET || cfgSetting('g_cron_secret');
   const response = await request.get(`cron_oris_entries.php?secret=${encodeURIComponent(secret)}`, { headers, timeout: 240000 });
@@ -75,7 +75,8 @@ async function runEntriesCron(request, headers = {}) {
     failed: Number(match[3]),
     pending: Number(match[4]),
     locked: match[5] === '1',
-    enabled: match[6] === '1',
+    budgetHit: match[6] === '1',
+    enabled: match[7] === '1',
   };
 }
 
@@ -135,12 +136,47 @@ async function insertMailSubscriber(db, email, overrides = {}) {
   );
 }
 
-/** Midnight (UTC) of today as a unix timestamp - the PHP app runs in UTC. */
+// Application timezone ($g_timezone): the PHP app and ORIS use Czech local time, while the
+// containers and MySQL run in UTC.
+const APP_TIMEZONE = process.env.MEMBERS_TIMEZONE || 'Europe/Prague';
+
+function appParts(epochMs) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: APP_TIMEZONE, hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(epochMs));
+  return Object.fromEntries(parts.filter((p) => p.type !== 'literal').map((p) => [p.type, Number(p.value)]));
+}
+
+/** Offset of the app timezone from UTC at the given moment, in ms. */
+function appOffsetMs(epochMs) {
+  const p = appParts(epochMs);
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(epochMs / 1000) * 1000;
+}
+
+/** 'YYYY-MM-DD HH:MM:SS' in the app timezone (how ORIS and members store entry_start). */
+function appDateTime(epochMs) {
+  const p = appParts(epochMs);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${p.year}-${pad(p.month)}-${pad(p.day)} ${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)}`;
+}
+
+/** App-timezone datetime string 'whole seconds from now'. */
+function appDateTimeIn(seconds) {
+  return appDateTime(Math.floor(Date.now() / 1000) * 1000 + seconds * 1000);
+}
+
+/** Midnight of today in the app timezone as a unix timestamp (what PHP GetCurrentDate() returns). */
 function todayUnix() {
-  return Math.floor(Date.now() / 86400000) * 86400;
+  const p = appParts(Date.now());
+  const localMidnight = Date.UTC(p.year, p.month - 1, p.day);
+  return Math.floor((localMidnight - appOffsetMs(localMidnight - appOffsetMs(localMidnight))) / 1000);
 }
 
 module.exports = {
+  APP_TIMEZONE,
+  appDateTime,
+  appDateTimeIn,
   SEEDING_MARKER,
   connectMembersDb,
   insertMailSubscriber,

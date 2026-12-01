@@ -23,6 +23,7 @@ const {
   updateOrisMockRace,
 } = require('../helpers/oris-mock');
 const {
+  appDateTime,
   connectMembersDb,
   insertMailSubscriber,
   mailpitMessagesTo,
@@ -42,7 +43,7 @@ function orisDate(days) {
 }
 
 function orisDateTime(days) {
-  return addUtcDays(new Date(), days).toISOString().slice(0, 19).replace('T', ' ');
+  return appDateTime(addUtcDays(new Date(), days).getTime()); // ORIS: Czech local time
 }
 
 test.describe('ORIS automatic race sync', () => {

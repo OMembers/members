@@ -1,9 +1,10 @@
 // Waiting ORIS entries are sent automatically when ORIS entries open (#78):
-// www/cron_oris_entries.php, run by the hosting scheduler every 5-10 minutes.
+// www/cron_oris_entries.php, run by the hosting scheduler every 5 minutes (a run ends within ~4:50).
 //
 // Timing is shortened per request with the autotest-only headers
-// X-Members-Autotest-Oris-Entry-{Delay,Retry-Interval,Retry-Window,Lookahead}.
-// Lookahead 0 keeps a run from waiting for openings of other specs' races.
+// X-Members-Autotest-Oris-Entry-{Delay,Retry-Interval,Retry-Window,Run-Budget}.
+// A small run budget keeps a run from waiting for openings of other specs' races.
+// entry_start strings are Czech local time (app/ORIS timezone) while containers and MySQL run in UTC.
 // The retry test (ORIS down at first) lives in oris-connector-errors.spec.js (serial suite),
 // since switching the mock to service_down would break ORIS specs running in parallel here.
 const { test, expect } = require('@playwright/test');
@@ -23,6 +24,8 @@ const {
 } = require('../helpers/oris-mock');
 const { ensureOrisRace } = require('../helpers/oris-race-workflow');
 const {
+  APP_TIMEZONE,
+  appDateTimeIn,
   connectMembersDb,
   runEntriesCron,
   todayUnix,
@@ -40,7 +43,7 @@ const USERS = [1, 2, 3, 4, 5].map((n) => ({
 }));
 const MEMBER = { regNo: 'ZBM9952', orisUserId: '29952', clubUserId: '39952', category: 'D21C' };
 const FAST = {
-  'X-Members-Autotest-Oris-Entry-Lookahead': '0',
+  'X-Members-Autotest-Oris-Entry-Run-Budget': '20',
   'X-Members-Autotest-Oris-Entry-Retry-Window': '0',
 };
 
@@ -48,11 +51,8 @@ function orisDate(days) {
   return addUtcDays(new Date(), days).toISOString().slice(0, 10);
 }
 
-/** UTC 'YYYY-MM-DD HH:MM:SS' (ORIS mock and the PHP app run in UTC), whole seconds from now. */
-function orisDateTimeIn(seconds) {
-  const now = Math.floor(Date.now() / 1000) * 1000;
-  return new Date(now + seconds * 1000).toISOString().slice(0, 19).replace('T', ' ');
-}
+/** 'YYYY-MM-DD HH:MM:SS' in Czech local time (how ORIS and members store it), whole seconds from now. */
+const orisDateTimeIn = appDateTimeIn;
 
 test.describe('ORIS entries sent when entries open', () => {
   test.describe.configure({ mode: 'serial' });
@@ -208,25 +208,64 @@ test.describe('ORIS entries sent when entries open', () => {
     expect(log).not.toMatch(/ method=createEntry /);
   });
 
-  test('a run waits for an opening within the lookahead and sends then', async ({ request }) => {
+  test('entry_start in Czech local time opens at the right absolute moment (containers and MySQL in UTC)', async ({ request }) => {
+    // The environment really is UTC while the app timezone is not: a UTC reading would be off by hours.
+    const [[clock]] = await db.execute('SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()) AS mysqlOffset');
+    expect(Number(clock.mysqlOffset)).toBe(0);
+    expect(APP_TIMEZONE).toBe('Europe/Prague');
     const race = await createRace(request, 'soon', 5);
+    const utcString = new Date(Math.floor(Date.now() / 1000) * 1000 + 5000).toISOString().slice(0, 19).replace('T', ' ');
+    const [[stored]] = await db.execute('SELECT DATE_FORMAT(entry_start, "%Y-%m-%d %H:%i:%s") AS es FROM tst_zavod WHERE id = ?', [race.id]);
+    expect(stored.es).not.toBe(utcString);
     await addPending(race.id, USERS[3]);
 
     const startedAt = Date.now();
     const run = await runEntriesCron(request, {
       'X-Members-Autotest-Oris-Entry-Delay': '2',
-      'X-Members-Autotest-Oris-Entry-Lookahead': '60',
+      'X-Members-Autotest-Oris-Entry-Run-Budget': '60',
       'X-Members-Autotest-Oris-Entry-Retry-Interval': '1',
       'X-Members-Autotest-Oris-Entry-Retry-Window': '10',
     });
     const elapsed = Date.now() - startedAt;
 
+    // Opens at local entry_start + 2 s, i.e. ~7 s from now - not an hour off, not immediately.
     expect(run.ok).toBeGreaterThanOrEqual(1);
     expect(elapsed).toBeGreaterThanOrEqual(5000);
+    expect(elapsed).toBeLessThan(30000);
     const [row] = await entryRows(race.id);
     expect(row.sync_status).toBe('SYNCED');
     expect(await remoteClubUsers(request, race.extId)).toEqual([USERS[3].clubUserId]);
   });
+
+  test('a run stops at its budget and leaves later openings to the next run', async ({ request }) => {
+    // Locally open (entry_start 5 s ago) but ORIS still closed: retried every second until the budget.
+    const stale = await createRace(request, 'budget', -5);
+    await updateOrisMockRace(request, stale.extId, { entryStart: orisDateTimeIn(86400) });
+    await addPending(stale.id, USERS[0]);
+    // Opens in 40 s: target beyond the budget minus 30 s, so the run does not wait for it.
+    const later = await createRace(request, 'later', 40);
+    await addPending(later.id, USERS[1]);
+
+    const startedAt = Date.now();
+    const run = await runEntriesCron(request, {
+      'X-Members-Autotest-Oris-Entry-Delay': '0',
+      'X-Members-Autotest-Oris-Entry-Run-Budget': '4',
+      'X-Members-Autotest-Oris-Entry-Retry-Interval': '1',
+      'X-Members-Autotest-Oris-Entry-Retry-Window': '600',
+    });
+    const elapsed = Date.now() - startedAt;
+
+    expect(run.budgetHit).toBe(true);
+    expect(elapsed).toBeGreaterThanOrEqual(2500);
+    expect(elapsed).toBeLessThan(9000);
+    expect((await entryRows(stale.id))[0].sync_status).toBe('PENDING_CREATE');
+    expect((await entryRows(later.id))[0].sync_status).toBe('PENDING_CREATE');
+    expect(await remoteClubUsers(request, later.extId)).toEqual([]);
+
+    // Clean up so later runs do not keep retrying them.
+    await db.execute('DELETE FROM tst_zavxus WHERE id_zavod IN (?, ?)', [stale.id, later.id]);
+  });
+
 
   test('feature off: the run does nothing', async ({ request }) => {
     const race = await createRace(request, 'off', -3600);
