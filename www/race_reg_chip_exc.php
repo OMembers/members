@@ -68,7 +68,7 @@ if ($has_ext_id && count($sync_queue) > 0) {
 			if ($rowQuery && $syncRow = mysqli_fetch_assoc($rowQuery)) {
 				$syncRes = processEntry($syncRow, $sq['action'], $service);
 				if ($syncRes === 'not_open') {
-					$sync_warns[] = "Záznam " . $sq['id'] . ": Přihlašování na ORIS ještě nezačalo — čip bude odeslán, až se termín přihlášek otevře.";
+					$sync_warns[] = "Záznam " . $sq['id'] . ": " . OrisNotOpenMessage($id_zav, "Přihlašování na ORIS ještě nezačalo — čip bude odeslán, až se termín přihlášek otevře.");
 				} elseif ($syncRes === 'queued') {
 					$sync_warns[] = "Záznam " . $sq['id'] . ": Synchronizace s ORIS se nezdařila (síťová chyba) — zkuste to prosím znovu.";
 				} elseif ($syncRes !== true && $syncRes !== null) {

@@ -197,7 +197,7 @@ else if($termin != 0)
 				} else {
 					$syncRes = processEntry($syncRow, $sync_action, $service);
 					if ($syncRes === 'not_open') {
-						$sync_warn = 'Přihláška uložena. Přihlašování na ORIS ještě nezačalo — odešlete ji znovu, až se termín přihlášek otevře.';
+						$sync_warn = OrisNotOpenMessage($id, 'Přihláška uložena. Přihlašování na ORIS ještě nezačalo — odešlete ji znovu, až se termín přihlášek otevře.');
 					} elseif ($syncRes === 'queued') {
 						$sync_warn = 'Přihláška uložena. Synchronizace s ORIS se nezdařila (síťová chyba) — zkuste to prosím znovu.';
 					} elseif ($syncRes !== true && $syncRes !== null) {

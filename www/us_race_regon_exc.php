@@ -132,7 +132,7 @@ if ($kat != '')
 					if ($rowQuery && $syncRow = mysqli_fetch_assoc($rowQuery)) {
 						$syncRes = processEntry($syncRow, $sync_action, $service);
 						if ($syncRes === 'not_open') {
-							$sync_warn_msg = 'Přihláška uložena. Přihlašování na ORIS ještě nezačalo — odešlete ji znovu, až se termín přihlášek otevře.';
+							$sync_warn_msg = OrisNotOpenMessage($id_zav, 'Přihláška uložena. Přihlašování na ORIS ještě nezačalo — odešlete ji znovu, až se termín přihlášek otevře.');
 						} elseif ($syncRes === 'queued') {
 							$sync_warn_msg = 'Přihláška uložena. Synchronizace s ORIS se nezdařila (síťová chyba) — zkuste to prosím znovu.';
 						} elseif ($syncRes !== true && $syncRes !== null) {
