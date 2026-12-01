@@ -162,7 +162,9 @@ function OrisMarkSynced($row, $entryId, $service, $comp = null) {
                     OrisClubEntries($service, $comp, 'invalidate');
                 }
             } catch (Exception $e) {
-                // best effort: the local entry is gone either way
+                // the local entry is gone either way; keep a trace for a manual cancel in ORIS
+                @file_put_contents(dirname(__DIR__) . '/logs/cron_oris_entries.txt', '[' . date('d.m.Y H:i:s') . '] Error: ORIS entry '
+                    . $entryId . ' of removed local entry id ' . $id . ' could not be cancelled: ' . $e->getMessage() . "\n", FILE_APPEND);
             }
         }
         return;
@@ -180,6 +182,15 @@ function OrisMarkSynced($row, $entryId, $service, $comp = null) {
         query_db("UPDATE `" . TBL_ZAVXUS . "` SET `sync_status` = 'PENDING_UPDATE', `entry_id` = " . $entrySql
             . ", `sync_error_payload` = NULL WHERE `id` = " . $id);
     }
+}
+
+/**
+ * SET fragment for an edit of an ORIS-linked entry: decided at write time (not from an earlier
+ * read), so an entry the cron sent in between becomes PENDING_UPDATE instead of keeping the
+ * new data unsent; an entry never sent stays PENDING_CREATE.
+ */
+function OrisEditSyncStatusSql() {
+    return ", `sync_status` = IF(`sync_status` = 'PENDING_CREATE' AND `entry_id` IS NULL, 'PENDING_CREATE', 'PENDING_UPDATE')";
 }
 
 /** ORIS refused an entry because the entry window is closed ("Mimo termín přihlášek"). */

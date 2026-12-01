@@ -151,8 +151,8 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 				$cterm=correct_sql_string($cterm);
 			
 				$sync_status_update = "";
-				if ($has_ext_id && $row_zx && $row_zx['sync_status'] !== 'PENDING_CREATE') {
-					$sync_status_update = ", sync_status='PENDING_UPDATE'";
+				if ($has_ext_id && $row_zx) {
+					$sync_status_update = OrisEditSyncStatusSql();
 				}
 
 				$result=query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$poz', pozn_in='$poz2', termin='$cterm', transport=$trans, sedadel=$sedl, ubytovani=$ubyt, etapy=".$etapy_sql.$sync_status_update." WHERE id_zavod = '$id' AND id_user = '$user'")
@@ -216,8 +216,15 @@ if ($has_ext_id && count($sync_queue) > 0) {
 				$displayName = "Reg.č. " . $regNum;
 
 				if ($sq['action'] === 'delete') {
-					$syncRes = processEntry($syncRow, 'delete', $service);
-					if ($syncRes === true || $syncRes === 'queued' || $syncRes === 'not_open') {
+					$syncRes = processEntry($syncRow, 'delete', $service, null, 'locked');
+					if ($syncRes === 'locked') {
+						// being sent right now (entries cron): keep the entry, the registrator retries
+						$sync_errors[] = $displayName . ": Přihlášku právě odesílá synchronizace s ORIS — odhlášení zkuste prosím za chvíli znovu.";
+						if (isset($sq['previous_state'])) {
+							$prev_sync_status = correct_sql_string($sq['previous_state']['sync_status']);
+							query_db("UPDATE ".TBL_ZAVXUS." SET sync_status='$prev_sync_status' WHERE id='{$sq['id']}'");
+						}
+					} elseif ($syncRes === true || $syncRes === 'queued' || $syncRes === 'not_open') {
 						query_db("UPDATE ".TBL_RACE." SET prihlasenych = GREATEST(0, prihlasenych - 1) WHERE id = '$id'");
 						if ($syncRes === 'queued') {
 							$sync_warns[] = $displayName . ": Zrušení v ORIS se nezdařilo (síťová chyba) — zkuste to prosím znovu.";
