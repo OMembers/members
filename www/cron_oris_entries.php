@@ -69,10 +69,10 @@ function cron_oris_entries_sleep_until(int $until): void {
 	}
 }
 
-/** Races with waiting entries whose ORIS entries are open or open within the lookahead. */
+/** Races with waiting entries whose ORIS entries are open or open within the lookahead (relays never sync). */
 function cron_oris_entries_races(int $lookahead): array {
 	$sql = 'SELECT z.id, z.nazev, z.datum, z.entry_start FROM `'.TBL_RACE.'` z'
-		." WHERE z.ext_id IS NOT NULL AND z.ext_id <> '' AND z.cancelled = 0 AND z.datum >= ?"
+		." WHERE z.ext_id IS NOT NULL AND z.ext_id <> '' AND z.cancelled = 0 AND (z.zebricek & 32) = 0 AND z.datum >= ?"
 		.' AND EXISTS (SELECT 1 FROM `'.TBL_ZAVXUS."` x WHERE x.id_zavod = z.id AND x.sync_status = 'PENDING_CREATE')"
 		.' AND (z.entry_start IS NULL OR z.entry_start <= ?)'
 		.' ORDER BY z.entry_start, z.id';
@@ -179,6 +179,7 @@ function cron_oris_entries(bool $fromCron): array {
 		return $result;
 	}
 
+	$races = [];
 	try {
 		$races = cron_oris_entries_races($lookahead);
 		if (!empty($races)) {
@@ -223,7 +224,8 @@ function cron_oris_entries(bool $fromCron): array {
 		query_db("SELECT RELEASE_LOCK('members_oris_entries')");
 	}
 
-	cron_oris_entries_log(cron_oris_entries_summary($result));
+	if (!empty($races)) // quiet when there is nothing to send (runs every few minutes)
+		cron_oris_entries_log(cron_oris_entries_summary($result));
 	return $result;
 }
 
