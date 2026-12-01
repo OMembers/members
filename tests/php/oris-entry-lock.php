@@ -101,6 +101,12 @@ try {
     check('locked: no ORIS calls', $svc->calls, []);
     check('locked: sign-off refused', OrisDeletePendingCreate($id)['result'], 'locked');
     check('locked: row kept', row($id) !== null, true);
+    // Sign-off of a row the cron is sending (e.g. PENDING_UPDATE): 'locked', nothing deleted.
+    query_db('UPDATE `' . TBL_ZAVXUS . "` SET sync_status = 'PENDING_DELETE', entry_id = 4242 WHERE id = $id");
+    check('locked delete: locked', processEntry(row($id), 'delete', $svc, null, 'locked'), 'locked');
+    check('locked delete: row kept', [row($id)['sync_status'], row($id)['entry_id']], ['PENDING_DELETE', '4242']);
+    check('locked delete: no ORIS calls', $svc->calls, []);
+    query_db('UPDATE `' . TBL_ZAVXUS . "` SET sync_status = 'PENDING_CREATE', entry_id = NULL WHERE id = $id");
     $other->query("SELECT RELEASE_LOCK('members_oris_entry_$id')");
 
     // C-1: the member edits the row (their own send timed out on the lock) while the cron's
@@ -144,6 +150,18 @@ try {
     $id = addRow($u1, 'SYNCED', 555);
     check('sign-off after send: sync', OrisDeletePendingCreate($id), ['result' => 'sync', 'status' => 'SYNCED']);
     check('sign-off after send: row kept', row($id)['entry_id'], '555');
+    dropRow($id);
+
+    // Edit status decided at write time (m-1): sent meanwhile -> PENDING_UPDATE, never sent -> PENDING_CREATE.
+    $id = addRow($u1);
+    query_db('UPDATE `' . TBL_ZAVXUS . "` SET kat = 'D21C'" . OrisEditSyncStatusSql() . " WHERE id = $id");
+    check('edit status: still waiting', row($id)['sync_status'], 'PENDING_CREATE');
+    query_db('UPDATE `' . TBL_ZAVXUS . "` SET entry_id = 321 WHERE id = $id");
+    query_db('UPDATE `' . TBL_ZAVXUS . "` SET kat = 'H21C'" . OrisEditSyncStatusSql() . " WHERE id = $id");
+    check('edit status: sent meanwhile', row($id)['sync_status'], 'PENDING_UPDATE');
+    query_db('UPDATE `' . TBL_ZAVXUS . "` SET sync_status = 'SYNCED' WHERE id = $id");
+    query_db('UPDATE `' . TBL_ZAVXUS . "` SET kat = 'D21C'" . OrisEditSyncStatusSql() . " WHERE id = $id");
+    check('edit status: synced row', row($id)['sync_status'], 'PENDING_UPDATE');
     dropRow($id);
 
     // Duplicate check: one club-filtered getEventEntries per pass, not per entry.
