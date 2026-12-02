@@ -33,30 +33,30 @@ if ($id_us !== (int)$usr->user_id && !IsLoggedRegistrator()) {
 }
 db_Connect();
 $raceResult = query_db("SELECT * FROM ".TBL_RACE." WHERE id=$id_zav");
-$deadlineRace = mysqli_fetch_assoc($raceResult);
+$raceRecord = mysqli_fetch_assoc($raceResult);
 $entryResult = query_db("SELECT * FROM ".TBL_ZAVXUS." WHERE id_zavod=$id_zav AND id_user=$id_us");
-$deadlineEntry = mysqli_fetch_assoc($entryResult) ?: null;
-if (!$deadlineRace) { http_response_code(404); exit('Závod nenalezen.'); }
+$entryRecord = mysqli_fetch_assoc($entryResult) ?: null;
+if (!$raceRecord) { http_response_code(404); exit('Závod nenalezen.'); }
 $userResult = query_db("SELECT entry_locked FROM ".TBL_USER." WHERE id=$id_us");
-$deadlineUser = mysqli_fetch_assoc($userResult);
-if (!$deadlineUser || $deadlineUser['entry_locked']) { http_response_code(403); exit('Přihlašování je zamknuto.'); }
-$deadlineTerm = RaceRegistrationTerm($deadlineRace);
-$raceEditable = $deadlineTerm && (!$deadlineEntry || empty($deadlineRace['prihlasky']) || (int)$deadlineEntry['termin'] === $deadlineTerm);
+$userRecord = mysqli_fetch_assoc($userResult);
+if (!$userRecord || $userRecord['entry_locked']) { http_response_code(403); exit('Přihlašování je zamknuto.'); }
+$deadlineTerm = RaceRegistrationTerm($raceRecord);
+$raceEditable = $deadlineTerm && (!$entryRecord || empty($raceRecord['prihlasky']) || (int)$entryRecord['termin'] === $deadlineTerm);
 try {
-    $serviceValues = RaceServiceValues($deadlineRace, $deadlineEntry, $_POST);
+    $serviceValues = RaceServiceValues($raceRecord, $entryRecord, $_POST);
 } catch (InvalidArgumentException $e) {
     http_response_code(409);
     exit(htmlspecialchars($e->getMessage(), ENT_QUOTES));
 }
 if (!$raceEditable) {
-    if (!$deadlineEntry || (!RaceServiceOpen($deadlineRace, 'transport') && !RaceServiceOpen($deadlineRace, 'accommodation'))) {
+    if (!$entryRecord || (!RaceServiceOpen($raceRecord, 'transport') && !RaceServiceOpen($raceRecord, 'accommodation'))) {
         http_response_code(409);
         exit('Termín přihlášek již vypršel.');
     }
     $serviceTransport = RaceServiceSqlValue($serviceValues['transport']);
     $serviceSeats = RaceServiceSqlValue($serviceValues['sedadel']);
     $serviceAccommodation = RaceServiceSqlValue($serviceValues['ubytovani']);
-    if (!query_db("UPDATE ".TBL_ZAVXUS." SET transport=$serviceTransport, sedadel=$serviceSeats, ubytovani=$serviceAccommodation WHERE id=".(int)$deadlineEntry['id'])) {
+    if (!query_db("UPDATE ".TBL_ZAVXUS." SET transport=$serviceTransport, sedadel=$serviceSeats, ubytovani=$serviceAccommodation WHERE id=".(int)$entryRecord['id'])) {
         http_response_code(500); exit('Nepodařilo se uložit dopravu a ubytování.');
     }
     header('Location: '.$g_baseadr.'us_race_regon.php?id_zav='.$id_zav.'&id_us='.$id_us);
@@ -66,7 +66,7 @@ if (!$raceEditable) {
 if ($kat != '')
 {
 
-	$entry_lock = ($deadlineUser['entry_locked'] != 0);
+	$entry_lock = ($userRecord['entry_locked'] != 0);
 
 	if (!$entry_lock)
 	{
@@ -74,7 +74,7 @@ if ($kat != '')
 		$pozn=correct_sql_string($pozn);
 		$pozn2=correct_sql_string($pozn2);
 
-		$zaznam_z = $deadlineRace;
+		$zaznam_z = $raceRecord;
 
 		$termin = raceterms::GetCurr4RegTerm($zaznam_z);
 
@@ -98,7 +98,7 @@ if ($kat != '')
 			$is_new_insert = false;
 			$previous_state = null;
 
-			if (!$deadlineEntry)
+			if (!$entryRecord)
 			{
 				$is_new_insert = true;
 				$sync_status = $has_ext_id ? 'PENDING_CREATE' : 'LOCAL_ONLY';
@@ -111,10 +111,10 @@ if ($kat != '')
 			}
 			else
 			{	// update
-				$previous_state = $deadlineEntry;
-				$sync_status_update = ($has_ext_id && $deadlineEntry['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
-				$sync_action = ($has_ext_id && $deadlineEntry['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
-				$inserted_or_updated_id = (int)$deadlineEntry['id'];
+				$previous_state = $entryRecord;
+				$sync_status_update = ($has_ext_id && $entryRecord['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
+				$sync_action = ($has_ext_id && $entryRecord['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
+				$inserted_or_updated_id = (int)$entryRecord['id'];
 				query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql".$sync_status_update." WHERE id=$inserted_or_updated_id");
 			}
 
