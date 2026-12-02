@@ -137,6 +137,16 @@ Spuštění:
 docker compose up --build
 ```
 
+Při každém spuštění minimálního webového kontejneru se nastaví vlastník
+adresáře `www/logs` a jeho obsahu na `www-data`, aby do něj Apache mohl
+zapisovat. Protože jde o připojený adresář, změní se vlastnictví i na hostiteli.
+
+Minimální konfigurace při prvním vytvoření databázového úložiště importuje
+`docker/db_init/d235220_members.sql` do databáze `d235220_members`. Odpovídající
+verze schématu je uvedena v `docker/db_init/db_schema_version.txt` (660); tento
+soubor slouží jako informace a aplikace jej automaticky nenačítá. Existující
+úložiště `db_data/test` se při restartu ani přestavění znovu neimportuje.
+
 Přihlášení do aplikace:
 
 * [members](http://127.0.0.1/members/), heslo `54321`
