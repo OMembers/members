@@ -6,7 +6,7 @@ define('SYSTEM_AUTORS','Arnošt, Kenia a kolektiv autorů');
 
 function GetCodeVersion()
 {
-	return "v3.5.1.674";
+	return "v3.5.2.677";
 }
 
 function GetCopyright()

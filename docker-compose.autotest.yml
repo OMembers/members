@@ -8,6 +8,8 @@ services:
     depends_on:
       db:
         condition: service_healthy    # wait until the autotest database import is complete
+      mailpit:
+        condition: service_started
     environment:
       BANK_MOCK_DB_HOST: db
       BANK_MOCK_DB_PORT: 3306
@@ -45,7 +47,9 @@ services:
       start_period: 10s
   db:
     image: mariadb:10.11
+    command: ["--default-time-zone=SYSTEM"]
     environment:
+      TZ: Europe/Prague    # CET/CEST according to the date, including daylight saving
       MARIADB_ROOT_PASSWORD: lkj234@sf!--+KLM
       MARIADB_DATABASE: members_test
       MARIADB_USER: appuser
@@ -59,6 +63,9 @@ services:
     volumes:
       # initial database content
       - ./docker/db_init/d235220_members_latest.sql:/docker-entrypoint-initdb.d/d235220_members.sql
+
+  mailpit:
+    image: axllent/mailpit:v1.30.6
 
 volumes:
   members_node_modules:      #for using node modules from container, not host

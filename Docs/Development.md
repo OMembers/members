@@ -31,6 +31,7 @@ Dostupné služby:
 
 * [members](http://127.0.0.1:10100/members)
 * [phpMyAdmin](http://127.0.0.1:10101)
+* [mailpit](http://127.0.0.1:10125)
 
 Bank mock pro vývoj:
 
@@ -55,17 +56,34 @@ docker compose -p members-dev -f docker-compose.dev.yml exec web npm run mock:or
 
 ## Automatické testy
 
+The root `.dockerignore` excludes local database storage (`db_data/`), installed
+Node dependencies, logs, test reports, and Git metadata from Docker builds.
+Database initialization SQL under `docker/db_init/` remains available to Compose.
+
+At container startup, a missing `www/.htaccess` is copied from
+`www/.htaccess.default.http` in the repository mounted by Compose. Existing files
+are preserved; the image build does not copy or initialize `.htaccess` files.
+
+Docker Apache serves HTTP and disables production `.htaccess` rules with
+`AllowOverride None`, including the HTTPS redirect. The mail-header setting is
+applied in the Docker Apache configuration instead. This configuration is for
+dev/test/CI only; keep Docker files outside the productive web root.
+
 V kořenovém adresáři `members` spusť:
 
 ```bash
-docker compose -p members-autotest -f docker-compose.autotest.yml up -d --build --wait
+docker compose -p members-autotest -f docker-compose.autotest.yml up -d --wait --build
+docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:php
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:no-oris
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:no-oris-key
+docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:no-race-services
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:bank-errors
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:oris-errors
 docker compose -p members-autotest -f docker-compose.autotest.yml down
 ```
+
+The PHP suite checks race deadlines and ORIS connector error handling without a database or external API. Run it locally from the repository root with `npm run test:php` or directly with `php tests/php/race-deadlines.php`. These tests are for development and CI only and must not be deployed to the productive web root.
 
 Přepínač `--wait` počká, až budou kontejnery označené jako `healthy`. V autotest stacku to znamená, že je připravená databáze, běží web a bank a ORIS mock odpovídají na health endpoint, takže testy můžeš spustit hned po startu bez další prodlevy.
 
@@ -89,6 +107,7 @@ Dostupné služby:
 * [phpMyAdmin](http://127.0.0.1:10091)
 * [bank](http://127.0.0.1:10093/__testbench)
 * [ORIS](http://127.0.0.1:10094/__testbench)
+* [mailpit](http://127.0.0.1:10095)
 
 ## Minimální konfigurace
 
