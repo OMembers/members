@@ -3,7 +3,7 @@
 ## Deployment
 
 Deploy the PHP runtime changes and run the existing administrator database upgrade
-`www/_SQL/zmeny_3.5.2.675.sql.php` once before opening registration pages. The upgrade
+`www/_SQL/zmeny_3.5.2.678.sql.php` once before opening registration pages. The upgrade
 adds `transport_do` immediately after `transport` and `ubytovani_do` immediately
 after `ubytovani`. Both
 development SQL seeds include these fields. The upgrade was applied to the local

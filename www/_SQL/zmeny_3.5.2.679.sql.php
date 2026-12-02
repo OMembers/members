@@ -1,7 +1,7 @@
 <?
-// zmeny pro verzi 3.5.2.676 - index pro filtrovani financi podle data
+// zmeny pro verzi 3.5.2.679 - index pro filtrovani financi podle data
 
-$version_upd = '3.5.2.676';
+$version_upd = '3.5.2.679';
 
 //#############################################################################
 

@@ -32,8 +32,8 @@ AddZmenyFile('3.4.5.658');
 AddZmenyFile('3.4.6.656');
 AddZmenyFile('3.4.7.660');
 AddZmenyFile('3.5.1.673');
-AddZmenyFile('3.5.2.675');
-AddZmenyFile('3.5.2.676');
+AddZmenyFile('3.5.2.678');
+AddZmenyFile('3.5.2.679');
 //#############################################################################
 
 require_once ('connect.inc.php');
