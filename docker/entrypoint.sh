@@ -5,7 +5,8 @@ set -eu
 umask 0002
 
 mkdir -p /var/www/html/members/www/logs
-chown www-data:www-data /var/www/html/members/www/logs
+chown -R www-data:www-data /var/www/html/members/www/logs
+chmod -R u+rwX /var/www/html/members/www/logs
 # Assign new created files to the group of logs
 chmod 3775 /var/www/html/members/www/logs
 
