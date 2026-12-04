@@ -127,17 +127,18 @@ else if($termin != 0)
 		else
 		{	// update
 //			echo "UPD";
-			$kateg=correct_sql_string($kateg);
-			$pozn=correct_sql_string($pozn);
-			$pozn2=correct_sql_string($pozn2);
-			$termin=correct_sql_string($termin);
+			$updates = [
+				'kat' => $kateg, 'pozn' => $pozn, 'pozn_in' => $pozn2, 'termin' => $termin,
+				'transport' => $transport, 'sedadel' => $sedadel === 'null' ? null : $sedadel,
+				'ubytovani' => $ubytovani, 'etapy' => $is_multi_etapa ? BuildEtapyString($selected_etapy) : null,
+			];
 
-			$result=query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kateg', pozn='$pozn', pozn_in='$pozn2', termin='$termin', transport = '$transport', sedadel = ".$sedadel.", ubytovani = '$ubytovani', etapy = ".$etapy_sql." WHERE id_zavod = '$id' AND id_user = '$user_id'")
+			$result=query_db("UPDATE ".TBL_ZAVXUS." SET ".BuildUpdateAssignments($updates)." WHERE id_zavod = '$id' AND id_user = '$user_id'")
 				or die("Chyba při provádění dotazu do databáze.");
 			if ($result == FALSE)
 				die ("Nepodařilo se změnit přihlášku člena.");
 			
-			$sync_action = $has_ext_id ? OrisSyncActionAfterUpdate($zaznam, $zaznam['id']) : '';
+			$sync_action = $has_ext_id ? OrisSyncActionAfterUpdate($zaznam, $updates, $zaznam['id']) : '';
 			$inserted_or_updated_id = $zaznam['id'];
 		}
 	}

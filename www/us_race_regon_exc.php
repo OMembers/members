@@ -42,10 +42,6 @@ if ($kat != '')
 
 	if (!$entry_lock)
 	{
-		$kat=correct_sql_string($kat);
-		$pozn=correct_sql_string($pozn);
-		$pozn2=correct_sql_string($pozn2);
-
 		@$vysledek_z=query_db("SELECT datum, typ0, vicedenni, etap, prihlasky, prihlasky1, prihlasky2, prihlasky3, prihlasky4, prihlasky5, transport, ext_id FROM ".TBL_RACE." WHERE id=$id_zav");
 		$zaznam_z = mysqli_fetch_array($vysledek_z);
 
@@ -84,6 +80,12 @@ if ($kat != '')
 			$sync_action = '';
 			$is_new_insert = false;
 			$previous_state = null;
+			$updates = [
+				'kat' => $kat, 'pozn' => $pozn ?? '', 'pozn_in' => $pozn2 ?? '',
+				'transport' => $transport, 'sedadel' => $sedadel === 'null' ? null : $sedadel,
+				'ubytovani' => $ubytovani === 'null' ? null : $ubytovani,
+				'etapy' => $is_multi_etapa ? BuildEtapyString($selected_etapy) : null,
+			];
 
 			if ($novy)
 			{
@@ -91,13 +93,17 @@ if ($kat != '')
 				if ($vysledek != FALSE && ($zaznam = mysqli_fetch_array($vysledek)) != FALSE )
 				{	// latest new == update
 					$previous_state = $zaznam;
-					query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', termin='$termin', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql WHERE id='".$zaznam['id']."'");
-					$sync_action = $has_ext_id ? OrisSyncActionAfterUpdate($zaznam, $zaznam['id']) : '';
+					$updates['termin'] = $termin;
+					query_db("UPDATE ".TBL_ZAVXUS." SET ".BuildUpdateAssignments($updates)." WHERE id='".$zaznam['id']."'") or die("Chyba při provádění dotazu do databáze.");
+					$sync_action = $has_ext_id ? OrisSyncActionAfterUpdate($zaznam, $updates, $zaznam['id']) : '';
 					$inserted_or_updated_id = $zaznam['id'];
 				}
 				else
 				{	// really new
 					$is_new_insert = true;
+					$kat = correct_sql_string($kat);
+					$pozn = correct_sql_string($pozn ?? '');
+					$pozn2 = correct_sql_string($pozn2 ?? '');
 					$sync_status = $has_ext_id ? 'PENDING_CREATE' : 'LOCAL_ONLY';
 					$sync_action = $has_ext_id ? 'create' : '';
 					$vysledek = query_db("INSERT INTO ".TBL_ZAVXUS." (id_user, id_zavod, kat, pozn, pozn_in, termin, transport, sedadel, ubytovani, etapy, sync_status) VALUES ('$id_us','$id_zav','$kat','$pozn','$pozn2','$termin',$transport, $sedadel, $ubytovani, $etapy_sql, '$sync_status')");
@@ -114,8 +120,8 @@ if ($kat != '')
 				if ($vysledek != FALSE && ($zaznam = mysqli_fetch_array($vysledek)) != FALSE )
 				{
 					$previous_state = $zaznam;
-					query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql WHERE id='".$id_z."'");
-					$sync_action = $has_ext_id ? OrisSyncActionAfterUpdate($zaznam, $id_z) : '';
+					query_db("UPDATE ".TBL_ZAVXUS." SET ".BuildUpdateAssignments($updates)." WHERE id='".$id_z."'") or die("Chyba při provádění dotazu do databáze.");
+					$sync_action = $has_ext_id ? OrisSyncActionAfterUpdate($zaznam, $updates, $id_z) : '';
 					$inserted_or_updated_id = $id_z;
 				}
 			}

@@ -349,15 +349,25 @@ function processEntry($row, $action, $service) {
     }
 }
 
-// Does an edited entry have to be sent to ORIS? Only fields ORIS receives count -
-// local-only ones (pozn_in, termin, transport, ...) do not. Rows not settled in ORIS
-// (PENDING_* / FAILED_*) are always sent so the save retries the sync.
-function OrisEntryNeedsSync($prev, $curr) {
-    if (!in_array($prev['sync_status'] ?? '', ['SYNCED', 'LOCAL_ONLY'], true)) {
-        return true;
+function OrisEntryWasSynced($prev) {
+    return in_array($prev['sync_status'] ?? '', ['SYNCED', 'LOCAL_ONLY'], true);
+}
+
+// Values are unescaped PHP values; null becomes SQL NULL.
+function BuildUpdateAssignments(array $updates) {
+    $assignments = [];
+    foreach ($updates as $column => $value) {
+        $sqlValue = $value === null ? 'NULL' : "'" . correct_sql_string((string)$value) . "'";
+        $assignments[] = "`$column` = $sqlValue";
     }
+    return implode(', ', $assignments);
+}
+
+// Does an edited entry have to be sent to ORIS? Only fields ORIS receives count -
+// local-only ones (pozn_in, termin, transport, ...) do not.
+function OrisEntryFieldsChanged($prev, $updates) {
     foreach (['kat', 'pozn', 'etapy', 'si_chip', 'rent_si'] as $field) {
-        if ((string)($prev[$field] ?? '') !== (string)($curr[$field] ?? '')) {
+        if (array_key_exists($field, $updates) && (string)($prev[$field] ?? '') !== (string)($updates[$field] ?? '')) {
             return true;
         }
     }
@@ -366,13 +376,12 @@ function OrisEntryNeedsSync($prev, $curr) {
 
 // Applied after the UPDATE of an existing entry: decides the ORIS action from the
 // stored row and marks it PENDING_UPDATE when needed. Returns '' when nothing to send.
-function OrisSyncActionAfterUpdate($prev, $zavxusId) {
+function OrisSyncActionAfterUpdate($prev, $updates, $zavxusId) {
     if ($prev['sync_status'] === 'PENDING_CREATE') {
         return 'create';
     }
-    $q = query_db("SELECT * FROM `" . TBL_ZAVXUS . "` WHERE `id` = " . (int)$zavxusId);
-    $curr = $q ? mysqli_fetch_assoc($q) : null;
-    if (!$curr || !OrisEntryNeedsSync($prev, $curr)) {
+    // Unsettled entries need a retry regardless of their current field values.
+    if (OrisEntryWasSynced($prev) && !OrisEntryFieldsChanged($prev, $updates)) {
         return '';
     }
     query_db("UPDATE `" . TBL_ZAVXUS . "` SET `sync_status` = 'PENDING_UPDATE' WHERE `id` = " . (int)$zavxusId);

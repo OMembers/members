@@ -34,7 +34,7 @@ db_Connect();
 
 $sub_query = (IsLoggedRegistrator() || IsLoggedManager()) ? '' : ' AND '.TBL_USER.'.chief_id = '.$usr->user_id.' OR '.TBL_USER.'.id = '.$usr->user_id;
 
-$query = 'SELECT '.TBL_USER.'.id, kat, termin, sync_status FROM '.TBL_USER.' LEFT JOIN '.TBL_ZAVXUS.' ON '.TBL_USER.'.id = '.TBL_ZAVXUS.'.id_user AND '.TBL_ZAVXUS.'.id_zavod='.$id.' WHERE '.TBL_USER.'.hidden = 0'.$sub_query;
+$query = 'SELECT '.TBL_USER.'.id AS user_id, '.TBL_ZAVXUS.'.* FROM '.TBL_USER.' LEFT JOIN '.TBL_ZAVXUS.' ON '.TBL_USER.'.id = '.TBL_ZAVXUS.'.id_user AND '.TBL_ZAVXUS.'.id_zavod='.$id.' WHERE '.TBL_USER.'.hidden = 0'.$sub_query;
 
 @$vysledek=query_db($query);
 
@@ -59,7 +59,7 @@ $etap_count = $is_multi_etapa ? (int)$zaznam_z['etap'] : 0;
 
 while ($zaznamZ=mysqli_fetch_array($vysledek))
 {
-	$user=$zaznamZ["id"];
+	$user=$zaznamZ["user_id"];
 	if (IsSet($kateg[$user]))
 	{
 		// escapuje se az tesne pred sestavenim SQL (vetve update / new)
@@ -93,20 +93,11 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 		
 		if ($zaznamZ['kat'] != NULL)
 		{	// jiz prihlasen
-			// We need the internal ID of the row from TBL_ZAVXUS, but it's not selected. 
-			// We'll have to get it, or select it initially. Let's select it initially. Wait, the query is JOINed, but id from ZAVXUS isn't selected!
-			// Actually, let's fetch the real ID since we need it.
-			$q_zavxus = query_db("SELECT * FROM ".TBL_ZAVXUS." WHERE id_zavod='$id' AND id_user='$user'");
-			$row_zx = mysqli_fetch_assoc($q_zavxus);
+			$row_zx = $zaznamZ;
 			$zx_id = $row_zx['id'] ?? 0;
 
 			if ($is_multi_etapa) {
 				$submittedEtapy = array_values(array_intersect(range(1, $etap_count), array_map('intval', (array)($etapy[$user] ?? []))));
-				$etapy_sql = !empty($submittedEtapy)
-					? "'".BuildEtapyString($submittedEtapy)."'"
-					: (!empty($row_zx['etapy']) ? "'".correct_sql_string($row_zx['etapy'])."'" : 'NULL');
-			} else {
-				$etapy_sql = 'NULL';
 			}
 
 			if ($kat == "")
@@ -129,12 +120,15 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 			}
 			else
 			{	// update
-				$kat=correct_sql_string($kat);
-				$poz=correct_sql_string($poz);
-				$poz2=correct_sql_string($poz2);
-				$cterm=correct_sql_string($cterm);
+				$updates = [
+					'kat' => $kat, 'pozn' => $poz, 'pozn_in' => $poz2, 'termin' => $cterm,
+					'transport' => $trans === 'NULL' ? null : $trans,
+					'sedadel' => $sedl === 'NULL' ? null : $sedl,
+					'ubytovani' => $ubyt === 'NULL' ? null : $ubyt,
+					'etapy' => $is_multi_etapa ? (!empty($submittedEtapy) ? BuildEtapyString($submittedEtapy) : (!empty($row_zx['etapy']) ? $row_zx['etapy'] : null)) : null,
+				];
 
-				$result=query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$poz', pozn_in='$poz2', termin='$cterm', transport=$trans, sedadel=$sedl, ubytovani=$ubyt, etapy=".$etapy_sql." WHERE id_zavod = '$id' AND id_user = '$user'")
+				$result=query_db("UPDATE ".TBL_ZAVXUS." SET ".BuildUpdateAssignments($updates)." WHERE id_zavod = '$id' AND id_user = '$user'")
 					or die("Chyba při provádění dotazu do databáze.");
 				if ($result == FALSE)
 					die ("Nepodařilo se změnit přihlášku člena.");
@@ -142,7 +136,7 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 				// do ORISu jen radky, kde se zmenilo neco, co ORIS dostava; cely formular
 				// (bez vyberu v prohlizeci) posila vse jako drive a uzivatel dostane varovani
 				if ($has_ext_id && $zx_id) {
-					$action = OrisSyncActionAfterUpdate($row_zx, $zx_id);
+					$action = OrisSyncActionAfterUpdate($row_zx, $updates, $zx_id);
 					if ($action === '' && !$only_changed) {
 						query_db("UPDATE ".TBL_ZAVXUS." SET sync_status='PENDING_UPDATE' WHERE id='$zx_id'");
 						$action = 'update';
