@@ -10,8 +10,6 @@ $sedadel = $_REQUEST['sedadel'] ?? null;
 $ubytovani = $_REQUEST['ubytovani'] ?? null;
 $term = $_REQUEST['term'] ?? null;
 $etapy = $_REQUEST['etapy'] ?? [];
-// 1 = prohlizec poslal jen zmenene radky; jinak prisel cely formular (napr. bez JS)
-$only_changed = ($_REQUEST['only_changed'] ?? '') === '1';
 
 //TBD: podpora entry_locked
 
@@ -28,13 +26,15 @@ require_once ("./common_race.inc.php");
 require_once ("./lib/oris_sync.inc.php");
 
 $gr_id = (IsSet($gr_id) && is_numeric($gr_id)) ? (int)$gr_id : 0;
+// 1 = prohlizec poslal jen zmenene radky; jinak prisel cely formular (napr. bez JS)
+$only_changed = ($_REQUEST['only_changed'] ?? '') === '1';
 $id = (IsSet($id) && is_numeric($id)) ? (int)$id : 0;
 
 db_Connect();
 
 $sub_query = (IsLoggedRegistrator() || IsLoggedManager()) ? '' : ' AND '.TBL_USER.'.chief_id = '.$usr->user_id.' OR '.TBL_USER.'.id = '.$usr->user_id;
 
-$query = 'SELECT '.TBL_USER.'.id AS user_id, '.TBL_ZAVXUS.'.* FROM '.TBL_USER.' LEFT JOIN '.TBL_ZAVXUS.' ON '.TBL_USER.'.id = '.TBL_ZAVXUS.'.id_user AND '.TBL_ZAVXUS.'.id_zavod='.$id.' WHERE '.TBL_USER.'.hidden = 0'.$sub_query;
+$query = 'SELECT '.TBL_USER.'.id AS user_id, '.TBL_ZAVXUS.'.id AS registration_id, '.TBL_ZAVXUS.'.* FROM '.TBL_USER.' LEFT JOIN '.TBL_ZAVXUS.' ON '.TBL_USER.'.id = '.TBL_ZAVXUS.'.id_user AND '.TBL_ZAVXUS.'.id_zavod='.$id.' WHERE '.TBL_USER.'.hidden = 0'.$sub_query;
 
 @$vysledek=query_db($query);
 
@@ -48,8 +48,12 @@ $is_sdil_dopr_on = ($zaznam_z["transport"]==3);
 $is_spol_ubyt_on = ($zaznam_z["ubytovani"]==1);
 
 $termin = raceterms::GetCurr4RegTerm($zaznam_z);
+$registrationOpen = RaceRegistrationTerm($zaznam_z) !== 0;
+$deadlineOverride = IsLoggedAdmin() || IsLoggedRegistrator();
 $has_ext_id = !empty($zaznam_z['ext_id']);
+$sync_allowed = $has_ext_id && $registrationOpen;
 $sync_queue = [];
+$local_only_changes = false;
 $unchanged_sent = 0;
 
 // vicedenni (etapovy) zavod - vyber etap se preberě ze zaskrtavatek, pokud nejsou
@@ -57,9 +61,9 @@ $unchanged_sent = 0;
 $is_multi_etapa = IsMultiEtapaRace($zaznam_z);
 $etap_count = $is_multi_etapa ? (int)$zaznam_z['etap'] : 0;
 
-while ($zaznamZ=mysqli_fetch_array($vysledek))
+while ($zaznamZ=mysqli_fetch_assoc($vysledek))
 {
-	$user=$zaznamZ["user_id"];
+	$user=$zaznamZ['user_id'];
 	if (IsSet($kateg[$user]))
 	{
 		// escapuje se az tesne pred sestavenim SQL (vetve update / new)
@@ -82,7 +86,52 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 			$trans = 'NULL';
 			$sedl = 'NULL';
 		}
-		$ubyt = ($is_spol_ubyt_on && IsSet($ubytovani[$user])) ? 1 : 'NULL';
+		$ubyt = ($is_spol_ubyt_on && IsSet($ubytovani[$user])) || (int)$zaznam_z['ubytovani'] === 2 ? 1 : 'NULL';
+		if ((int)$zaznam_z['transport'] === 2) $trans = 1;
+
+		$zx_id = $zaznamZ['registration_id'] ?? 0;
+		$row_zx = null;
+		if ($zaznamZ['registration_id'] !== null) {
+			$row_zx = $zaznamZ;
+			unset($row_zx['user_id'], $row_zx['registration_id']);
+		}
+		$termClosedForUser = !$deadlineOverride && !$registrationOpen;
+		// Only fall back to the deadline-aware helper for a field once its own service
+		// deadline has actually passed; while everything is still open the existing
+		// checkbox-driven computation above must stand (it already matches the form).
+		$transportClosed = !$deadlineOverride && ($is_spol_dopr_on || $is_sdil_dopr_on) && !RaceServiceOpen($zaznam_z, 'transport');
+		$accommodationClosed = !$deadlineOverride && $is_spol_ubyt_on && !RaceServiceOpen($zaznam_z, 'accommodation');
+		if ($termClosedForUser || $transportClosed || $accommodationClosed) {
+			try {
+				$serviceValues = RaceServiceValues($zaznam_z, $row_zx ?: null, [
+					'transport' => $transport[$user] ?? null,
+					'sedadel' => $sedadel[$user] ?? null,
+					'ubytovani' => $ubytovani[$user] ?? null,
+				]);
+			} catch (InvalidArgumentException $e) {
+				http_response_code(409);
+				exit(htmlspecialchars($e->getMessage(), ENT_QUOTES));
+			}
+			if ($termClosedForUser || $transportClosed) {
+				$trans = RaceServiceSqlValue($serviceValues['transport']);
+				$sedl = RaceServiceSqlValue($serviceValues['sedadel']);
+			}
+			if ($termClosedForUser || $accommodationClosed) {
+				$ubyt = RaceServiceSqlValue($serviceValues['ubytovani']);
+			}
+			if ($termClosedForUser) {
+				if ($row_zx) {
+					// Escape these preserved values once, in the update below.
+					$kat = $row_zx['kat'];
+					$poz = $row_zx['pozn'];
+					$poz2 = $row_zx['pozn_in'];
+					$cterm = (int)$row_zx['termin'];
+				} elseif ($kat !== '') {
+					http_response_code(409);
+					exit('Termín přihlášek již vypršel.');
+				}
+			}
+		}
 		if($is_registrator_on)
 		{
 			if($is_termin_edit_on && $term[$user] != 0)
@@ -93,18 +142,26 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 		
 		if ($zaznamZ['kat'] != NULL)
 		{	// jiz prihlasen
-			$row_zx = $zaznamZ;
-			$zx_id = $row_zx['id'] ?? 0;
-
-			if ($is_multi_etapa) {
+			if ($termClosedForUser) {
+				$etapy_sql = !empty($row_zx['etapy']) ? "'".correct_sql_string($row_zx['etapy'])."'" : 'NULL';
+			} elseif ($is_multi_etapa) {
 				$submittedEtapy = array_values(array_intersect(range(1, $etap_count), array_map('intval', (array)($etapy[$user] ?? []))));
+				$etapy_sql = !empty($submittedEtapy)
+					? "'".BuildEtapyString($submittedEtapy)."'"
+					: (!empty($row_zx['etapy']) ? "'".correct_sql_string($row_zx['etapy'])."'" : 'NULL');
+			} else {
+				$etapy_sql = 'NULL';
 			}
 
 			if ($kat == "")
 			{	// del
+				if (!$deadlineOverride && $row_zx && RaceHasLockedBooking($zaznam_z, $row_zx)) {
+					http_response_code(409);
+					exit('Odhlášení již není možné. Kontaktujte přihlašovatele.');
+				}
 				$is_pending_create = ($row_zx && $row_zx['sync_status'] === 'PENDING_CREATE');
 
-				if ($has_ext_id && !$is_pending_create) {
+				if ($sync_allowed && !$is_pending_create) {
 					$result=query_db("UPDATE ".TBL_ZAVXUS." SET sync_status='PENDING_DELETE' WHERE id_zavod = '$id' AND id_user = '$user'")
 						or die("Chyba při provádění dotazu do databáze.");
 					$sync_queue[] = ['id' => $zx_id, 'action' => 'delete', 'previous_state' => $row_zx];
@@ -113,6 +170,7 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 						or die("Chyba při provádění dotazu do databáze.");
 					if ($result !== false && mysqli_affected_rows($db_conn) > 0) {
 						query_db("UPDATE ".TBL_RACE." SET prihlasenych = GREATEST(0, prihlasenych - 1) WHERE id = '$id'");
+						if ($has_ext_id && !$registrationOpen) $local_only_changes = true;
 					}
 				}
 				if ($result == FALSE)
@@ -120,31 +178,36 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 			}
 			else
 			{	// update
-				$updates = [
-					'kat' => $kat, 'pozn' => $poz, 'pozn_in' => $poz2, 'termin' => $cterm,
-					'transport' => $trans === 'NULL' ? null : $trans,
-					'sedadel' => $sedl === 'NULL' ? null : $sedl,
-					'ubytovani' => $ubyt === 'NULL' ? null : $ubyt,
-					'etapy' => $is_multi_etapa ? (!empty($submittedEtapy) ? BuildEtapyString($submittedEtapy) : (!empty($row_zx['etapy']) ? $row_zx['etapy'] : null)) : null,
-				];
+				// do ORISu jen radky, kde se zmenilo neco, co ORIS dostava; cely formular
+				// (bez vyberu v prohlizeci) posila vse jako drive a uzivatel dostane varovani
+				$oris_needs_sync = $sync_allowed && $row_zx && OrisEntryNeedsSync($row_zx, [
+					'kat' => $kat, 'pozn' => $poz, 'etapy' => OrisEtapyFromSql($etapy_sql),
+				]);
+				if ($sync_allowed && $row_zx && !$oris_needs_sync && !$only_changed) {
+					$oris_needs_sync = true;
+					$unchanged_sent++;
+				}
+				$kat=correct_sql_string($kat);
+				$poz=correct_sql_string($poz);
+				$poz2=correct_sql_string($poz2);
+				$cterm=correct_sql_string($cterm);
+			
+				$sync_status_update = "";
+				if ($has_ext_id && !$registrationOpen && $deadlineOverride) {
+					$sync_status_update = ", sync_status='LOCAL_ONLY'";
+				} elseif ($oris_needs_sync && $row_zx['sync_status'] !== 'PENDING_CREATE') {
+					$sync_status_update = ", sync_status='PENDING_UPDATE'";
+				}
 
-				$result=query_db("UPDATE ".TBL_ZAVXUS." SET ".BuildUpdateAssignments($updates)." WHERE id_zavod = '$id' AND id_user = '$user'")
+				$result=query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$poz', pozn_in='$poz2', termin='$cterm', transport=$trans, sedadel=$sedl, ubytovani=$ubyt, etapy=".$etapy_sql.$sync_status_update." WHERE id_zavod = '$id' AND id_user = '$user'")
 					or die("Chyba při provádění dotazu do databáze.");
 				if ($result == FALSE)
 					die ("Nepodařilo se změnit přihlášku člena.");
+				if ($has_ext_id && !$registrationOpen) $local_only_changes = true;
 
-				// do ORISu jen radky, kde se zmenilo neco, co ORIS dostava; cely formular
-				// (bez vyberu v prohlizeci) posila vse jako drive a uzivatel dostane varovani
-				if ($has_ext_id && $zx_id) {
-					$action = OrisSyncActionAfterUpdate($row_zx, $updates, $zx_id);
-					if ($action === '' && !$only_changed) {
-						query_db("UPDATE ".TBL_ZAVXUS." SET sync_status='PENDING_UPDATE' WHERE id='$zx_id'");
-						$action = 'update';
-						$unchanged_sent++;
-					}
-					if ($action !== '') {
-						$sync_queue[] = ['id' => $zx_id, 'action' => $action, 'previous_state' => $row_zx];
-					}
+				if ($oris_needs_sync && $zx_id) {
+					$action = ($row_zx['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
+					$sync_queue[] = ['id' => $zx_id, 'action' => $action, 'previous_state' => $row_zx];
 				}
 			}
 		}
@@ -164,7 +227,7 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 					$etapy_sql = 'NULL';
 				}
 
-				$sync_status = $has_ext_id ? 'PENDING_CREATE' : 'LOCAL_ONLY';
+				$sync_status = $sync_allowed ? 'PENDING_CREATE' : 'LOCAL_ONLY';
 
 				$result=query_db("INSERT INTO ".TBL_ZAVXUS." (id_user, id_zavod, kat, pozn, pozn_in, termin, transport, sedadel,ubytovani, etapy, sync_status) VALUES ('$user','$id','$kat','$poz','$poz2','$cterm',$trans,$sedl,$ubyt,".$etapy_sql.",'$sync_status')")
 					or die("Chyba při provádění dotazu do databáze.");
@@ -173,7 +236,8 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 				if ($result !== false && mysqli_affected_rows($db_conn) > 0) {
 					$inserted_id = mysqli_insert_id($db_conn);
 					query_db("UPDATE ".TBL_RACE." SET prihlasenych = prihlasenych + 1 WHERE id = '$id'");
-					if ($has_ext_id) {
+					if ($has_ext_id && !$registrationOpen) $local_only_changes = true;
+					if ($sync_allowed) {
 						$sync_queue[] = ['id' => $inserted_id, 'action' => 'create', 'is_new_insert' => true];
 					}
 				}
@@ -184,7 +248,13 @@ while ($zaznamZ=mysqli_fetch_array($vysledek))
 
 $sync_errors = [];
 $sync_warns = [];
-if ($has_ext_id && count($sync_queue) > 0) {
+if ($unchanged_sent > 0) {
+	$sync_warns[] = "Formulář byl odeslán celý (prohlížeč nevybral jen změněné řádky) - do ORISu bylo znovu odesláno i $unchanged_sent nezměněných přihlášek.";
+}
+if ($local_only_changes) {
+	$sync_warns[] = 'Změny přihlášek byly uloženy pouze lokálně. Termín přihlášek již vypršel, proto změny nebyly odeslány do ORIS. Změny v ORIS je nutné vyřešit samostatně.';
+}
+if ($sync_allowed && count($sync_queue) > 0) {
 	global $g_oris_club_key, $g_shortcut;
 	if (!empty($g_oris_club_key)) {
 		$service = OrisIntegrationServiceFactory::create();
@@ -242,10 +312,6 @@ if ($has_ext_id && count($sync_queue) > 0) {
 			}
 		}
 	}
-}
-
-if ($unchanged_sent > 0) {
-	$sync_warns[] = "Formulář byl odeslán celý (prohlížeč nevybral jen změněné řádky) - do ORISu bylo znovu odesláno i $unchanged_sent nezměněných přihlášek.";
 }
 
 ?>

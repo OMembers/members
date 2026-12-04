@@ -130,6 +130,10 @@ $g_external_race_accommodation_default = 0;
 $g_oris_base_url = 'https://oris.ceskyorientak.cz/';
 $g_oris_club_key = '';
 
+// false: původní uzávěrka podle předchozího kalendářního dne; true: přesný čas externího systému.
+// Změna ovlivní termíny při dalším převzetí z externího systému, nikoli již uložené termíny.
+$g_external_is_exact_registration_deadline = false;
+
 // Identifikator C oblasti v informacnim systemu e.g. JM
 $g_external_is_region_C = '';
 // Identifikator B oblasti v informacnim systemu e.g. Č M

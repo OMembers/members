@@ -353,39 +353,29 @@ function OrisEntryWasSynced($prev) {
     return in_array($prev['sync_status'] ?? '', ['SYNCED', 'LOCAL_ONLY'], true);
 }
 
-// Values are unescaped PHP values; null becomes SQL NULL.
-function BuildUpdateAssignments(array $updates) {
-    $assignments = [];
-    foreach ($updates as $column => $value) {
-        $sqlValue = $value === null ? 'NULL' : "'" . correct_sql_string((string)$value) . "'";
-        $assignments[] = "`$column` = $sqlValue";
-    }
-    return implode(', ', $assignments);
-}
-
-// Does an edited entry have to be sent to ORIS? Only fields ORIS receives count -
-// local-only ones (pozn_in, termin, transport, ...) do not.
-function OrisEntryFieldsChanged($prev, $updates) {
+// Did a field that ORIS receives change? Local-only fields (pozn_in, termin,
+// transport, ...) do not count. $values = new unescaped values of the fields
+// being saved; a field not given is unchanged.
+function OrisEntryFieldsChanged($prev, array $values) {
     foreach (['kat', 'pozn', 'etapy', 'si_chip', 'rent_si'] as $field) {
-        if (array_key_exists($field, $updates) && (string)($prev[$field] ?? '') !== (string)($updates[$field] ?? '')) {
+        if (array_key_exists($field, $values) && (string)($prev[$field] ?? '') !== (string)($values[$field] ?? '')) {
             return true;
         }
     }
     return false;
 }
 
-// Applied after the UPDATE of an existing entry: decides the ORIS action from the
-// stored row and marks it PENDING_UPDATE when needed. Returns '' when nothing to send.
-function OrisSyncActionAfterUpdate($prev, $updates, $zavxusId) {
-    if ($prev['sync_status'] === 'PENDING_CREATE') {
-        return 'create';
-    }
-    // Unsettled entries need a retry regardless of their current field values.
-    if (OrisEntryWasSynced($prev) && !OrisEntryFieldsChanged($prev, $updates)) {
-        return '';
-    }
-    query_db("UPDATE `" . TBL_ZAVXUS . "` SET `sync_status` = 'PENDING_UPDATE' WHERE `id` = " . (int)$zavxusId);
-    return 'update';
+// Does an edited entry have to be sent to ORIS? Entries not settled in ORIS
+// (PENDING_* / FAILED_*) always, so the save retries the sync; settled ones only
+// when a field ORIS receives changed.
+function OrisEntryNeedsSync($prev, array $values) {
+    return !OrisEntryWasSynced($prev) || OrisEntryFieldsChanged($prev, $values);
+}
+
+// Unescaped value of an etapy SQL literal ('NULL' or a quoted list). Etapy hold
+// only stage numbers and commas, so escaping never changes them.
+function OrisEtapyFromSql($etapy_sql) {
+    return $etapy_sql === 'NULL' ? null : substr($etapy_sql, 1, -1);
 }
 
 function getOrisSyncError($id) {

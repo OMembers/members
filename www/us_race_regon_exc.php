@@ -2,14 +2,12 @@
 <?php
 $id_zav = $_REQUEST['id_zav'] ?? null;
 $id_us = $_REQUEST['id_us'] ?? null;
-$id_z = $_REQUEST['id_z'] ?? null;
 $kat = $_REQUEST['kat'] ?? null;
 $pozn = $_REQUEST['pozn'] ?? null;
 $pozn2 = $_REQUEST['pozn2'] ?? null;
 $sedadel = $_REQUEST['sedadel'] ?? null;
 $transport = $_REQUEST['transport'] ?? null;
 $ubytovani = $_REQUEST['ubytovani'] ?? null;
-$novy = $_REQUEST['novy'] ?? null;
 $etapy = $_REQUEST['etapy'] ?? [];
 
 require_once ("./connect.inc.php");
@@ -26,24 +24,60 @@ if (!IsLogged() || $usr->user_id <= 0 || !is_numeric($id_us) || (int)$id_us !== 
 }
 $id_zav = (IsSet($id_zav) && is_numeric($id_zav)) ? (int)$id_zav: 0;
 $id_us = (IsSet($id_us) && is_numeric($id_us)) ? (int)$id_us: 0;
-$id_z = (IsSet($id_z) && is_numeric($id_z)) ? (int)$id_z: 0;
 $kat = (IsSet($kat)) ? $kat : '';
+
+// Resolve the entry by race and member, never by an untrusted entry ID.
+if ($id_us !== (int)$usr->user_id && !IsLoggedRegistrator()) {
+    http_response_code(403);
+    exit('Nemáte oprávnění měnit tuto přihlášku.');
+}
+db_Connect();
+$raceResult = query_db("SELECT * FROM ".TBL_RACE." WHERE id=$id_zav");
+$raceRecord = mysqli_fetch_assoc($raceResult);
+$entryResult = query_db("SELECT * FROM ".TBL_ZAVXUS." WHERE id_zavod=$id_zav AND id_user=$id_us");
+$entryRecord = mysqli_fetch_assoc($entryResult) ?: null;
+if (!$raceRecord) { http_response_code(404); exit('Závod nenalezen.'); }
+$userResult = query_db("SELECT entry_locked FROM ".TBL_USER." WHERE id=$id_us");
+$userRecord = mysqli_fetch_assoc($userResult);
+if (!$userRecord || $userRecord['entry_locked']) { http_response_code(403); exit('Přihlašování je zamknuto.'); }
+$deadlineTerm = RaceRegistrationTerm($raceRecord);
+$raceEditable = $deadlineTerm && (!$entryRecord || empty($raceRecord['prihlasky']) || (int)$entryRecord['termin'] === $deadlineTerm);
+try {
+    $serviceValues = RaceServiceValues($raceRecord, $entryRecord, $_POST);
+} catch (InvalidArgumentException $e) {
+    http_response_code(409);
+    exit(htmlspecialchars($e->getMessage(), ENT_QUOTES));
+}
+if (!$raceEditable) {
+    if (!$entryRecord || (!RaceServiceOpen($raceRecord, 'transport') && !RaceServiceOpen($raceRecord, 'accommodation'))) {
+        http_response_code(409);
+        exit('Termín přihlášek již vypršel.');
+    }
+    $serviceTransport = RaceServiceSqlValue($serviceValues['transport']);
+    $serviceSeats = RaceServiceSqlValue($serviceValues['sedadel']);
+    $serviceAccommodation = RaceServiceSqlValue($serviceValues['ubytovani']);
+    if (!query_db("UPDATE ".TBL_ZAVXUS." SET transport=$serviceTransport, sedadel=$serviceSeats, ubytovani=$serviceAccommodation WHERE id=".(int)$entryRecord['id'])) {
+        http_response_code(500); exit('Nepodařilo se uložit dopravu a ubytování.');
+    }
+    header('Location: '.$g_baseadr.'us_race_regon.php?id_zav='.$id_zav.'&id_us='.$id_us);
+    exit;
+}
 
 if ($kat != '')
 {
-	db_Connect();
 
-	@$vysledek2=query_db("SELECT * FROM ".TBL_USER." where id=$id_us");
-	$entry_lock = false;
-	if ($zaznam2=mysqli_fetch_array($vysledek2))
-	{
-		$entry_lock = ($zaznam2['entry_locked'] != 0);
-	}
+	$entry_lock = ($userRecord['entry_locked'] != 0);
 
 	if (!$entry_lock)
 	{
-		@$vysledek_z=query_db("SELECT datum, typ0, vicedenni, etap, prihlasky, prihlasky1, prihlasky2, prihlasky3, prihlasky4, prihlasky5, transport, ext_id FROM ".TBL_RACE." WHERE id=$id_zav");
-		$zaznam_z = mysqli_fetch_array($vysledek_z);
+		// nezescapovane hodnoty pro porovnani se stavajici prihlaskou (zmena pro ORIS)
+		$kat_raw = $kat;
+		$pozn_raw = $pozn;
+		$kat=correct_sql_string($kat);
+		$pozn=correct_sql_string($pozn);
+		$pozn2=correct_sql_string($pozn2);
+
+		$zaznam_z = $raceRecord;
 
 		$termin = raceterms::GetCurr4RegTerm($zaznam_z);
 
@@ -57,73 +91,38 @@ if ($kat != '')
 		else if ($termin != 0) // not process if invalid termin number
 		{
 			$etapy_sql = $is_multi_etapa ? "'".BuildEtapyString($selected_etapy)."'" : 'NULL';
-			if ( $zaznam_z["transport"] == 3 ) {
-				// shared transport
-				if ( !isset($sedadel) || $sedadel=='' || $sedadel=='null') {
-					// no seats no trasport
-					$sedadel = 'null';
-					$transport = 0;
-				} else {
-					// if seats set, transport automatically
-					$sedadel = intval($sedadel);
-					$transport = 1;
-				}	
-			} else {
-				$transport = !isset($transport)? 0: 1;
-				$sedadel = 'null';
-			}
-			$ubytovani = !isset($ubytovani)? 'null': 1;
-			$novy  = !isset($novy)? 0: (int)$novy;
+            $transport = RaceServiceSqlValue($serviceValues['transport']);
+            $sedadel = RaceServiceSqlValue($serviceValues['sedadel']);
+            $ubytovani = RaceServiceSqlValue($serviceValues['ubytovani']);
 
 			$has_ext_id = !empty($zaznam_z['ext_id']);
 			$inserted_or_updated_id = 0;
 			$sync_action = '';
 			$is_new_insert = false;
 			$previous_state = null;
-			$updates = [
-				'kat' => $kat, 'pozn' => $pozn ?? '', 'pozn_in' => $pozn2 ?? '',
-				'transport' => $transport, 'sedadel' => $sedadel === 'null' ? null : $sedadel,
-				'ubytovani' => $ubytovani === 'null' ? null : $ubytovani,
-				'etapy' => $is_multi_etapa ? BuildEtapyString($selected_etapy) : null,
-			];
 
-			if ($novy)
+			if (!$entryRecord)
 			{
-				$vysledek=query_db("SELECT * FROM ".TBL_ZAVXUS." WHERE id_zavod='$id_zav' and id_user='$id_us'");
-				if ($vysledek != FALSE && ($zaznam = mysqli_fetch_array($vysledek)) != FALSE )
-				{	// latest new == update
-					$previous_state = $zaznam;
-					$updates['termin'] = $termin;
-					query_db("UPDATE ".TBL_ZAVXUS." SET ".BuildUpdateAssignments($updates)." WHERE id='".$zaznam['id']."'") or die("Chyba při provádění dotazu do databáze.");
-					$sync_action = $has_ext_id ? OrisSyncActionAfterUpdate($zaznam, $updates, $zaznam['id']) : '';
-					$inserted_or_updated_id = $zaznam['id'];
-				}
-				else
-				{	// really new
-					$is_new_insert = true;
-					$kat = correct_sql_string($kat);
-					$pozn = correct_sql_string($pozn ?? '');
-					$pozn2 = correct_sql_string($pozn2 ?? '');
-					$sync_status = $has_ext_id ? 'PENDING_CREATE' : 'LOCAL_ONLY';
-					$sync_action = $has_ext_id ? 'create' : '';
-					$vysledek = query_db("INSERT INTO ".TBL_ZAVXUS." (id_user, id_zavod, kat, pozn, pozn_in, termin, transport, sedadel, ubytovani, etapy, sync_status) VALUES ('$id_us','$id_zav','$kat','$pozn','$pozn2','$termin',$transport, $sedadel, $ubytovani, $etapy_sql, '$sync_status')");
-					if ($vysledek !== false && mysqli_affected_rows($db_conn) > 0) {
-						$inserted_or_updated_id = mysqli_insert_id($db_conn);
-						query_db("UPDATE ".TBL_RACE." SET prihlasenych = prihlasenych + 1 WHERE id = '$id_zav'");
-					}
+				$is_new_insert = true;
+				$sync_status = $has_ext_id ? 'PENDING_CREATE' : 'LOCAL_ONLY';
+				$sync_action = $has_ext_id ? 'create' : '';
+				$vysledek = query_db("INSERT INTO ".TBL_ZAVXUS." (id_user, id_zavod, kat, pozn, pozn_in, termin, transport, sedadel, ubytovani, etapy, sync_status) VALUES ('$id_us','$id_zav','$kat','$pozn','$pozn2','$termin',$transport, $sedadel, $ubytovani, $etapy_sql, '$sync_status')");
+				if ($vysledek !== false && mysqli_affected_rows($db_conn) > 0) {
+					$inserted_or_updated_id = mysqli_insert_id($db_conn);
+					query_db("UPDATE ".TBL_RACE." SET prihlasenych = prihlasenych + 1 WHERE id = '$id_zav'");
 				}
 			}
 			else
 			{	// update
-				// upravit lze jen vlastni prihlasku na tuto akci
-				$vysledek=query_db("SELECT * FROM ".TBL_ZAVXUS." WHERE id='".$id_z."' AND id_user='".$id_us."' AND id_zavod='".$id_zav."'");
-				if ($vysledek != FALSE && ($zaznam = mysqli_fetch_array($vysledek)) != FALSE )
-				{
-					$previous_state = $zaznam;
-					query_db("UPDATE ".TBL_ZAVXUS." SET ".BuildUpdateAssignments($updates)." WHERE id='".$id_z."'") or die("Chyba při provádění dotazu do databáze.");
-					$sync_action = $has_ext_id ? OrisSyncActionAfterUpdate($zaznam, $updates, $id_z) : '';
-					$inserted_or_updated_id = $id_z;
-				}
+				$previous_state = $entryRecord;
+				// do ORISu jen pri zmene poli, ktera ORIS dostava
+				$oris_needs_sync = $has_ext_id && OrisEntryNeedsSync($entryRecord, [
+					'kat' => $kat_raw, 'pozn' => $pozn_raw, 'etapy' => OrisEtapyFromSql($etapy_sql),
+				]);
+				$sync_status_update = ($oris_needs_sync && $entryRecord['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
+				$sync_action = !$oris_needs_sync ? '' : ($entryRecord['sync_status'] === 'PENDING_CREATE' ? 'create' : 'update');
+				$inserted_or_updated_id = (int)$entryRecord['id'];
+				query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql".$sync_status_update." WHERE id=$inserted_or_updated_id");
 			}
 
 			$sync_error_msg = null;
