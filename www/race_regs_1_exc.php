@@ -161,6 +161,10 @@ else if($termin != 0)
 		else
 		{	// update
 //			echo "UPD";
+			// do ORISu jen pri zmene poli, ktera ORIS dostava
+			$oris_needs_sync = $sync_allowed && OrisEntryNeedsSync($zaznam, [
+				'kat' => $kateg, 'pozn' => $pozn, 'etapy' => OrisEtapyFromSql($etapy_sql),
+			]);
 			$kateg=correct_sql_string($kateg);
 			$pozn=correct_sql_string($pozn);
 			$pozn2=correct_sql_string($pozn2);
@@ -169,7 +173,7 @@ else if($termin != 0)
 			$sync_status_update = "";
 			if ($has_ext_id && !$registrationOpen && $deadlineOverride) {
 				$sync_status_update = ", sync_status='LOCAL_ONLY'";
-			} elseif ($sync_allowed && $zaznam['sync_status'] !== 'PENDING_CREATE') {
+			} elseif ($oris_needs_sync && $zaznam['sync_status'] !== 'PENDING_CREATE') {
 				$sync_status_update = ", sync_status='PENDING_UPDATE'";
 			}
 			
@@ -178,7 +182,7 @@ else if($termin != 0)
 			if ($result == FALSE)
 				die ("Nepodařilo se změnit přihlášku člena.");
 			
-			$sync_action = ($has_ext_id && $zaznam['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
+			$sync_action = !$oris_needs_sync ? '' : ($zaznam['sync_status'] === 'PENDING_CREATE' ? 'create' : 'update');
 			$inserted_or_updated_id = $zaznam['id'];
 		}
 	}
