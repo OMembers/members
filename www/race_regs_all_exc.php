@@ -23,6 +23,7 @@ if (!IsLoggedRegistrator() && !IsLoggedManager()&& !IsLoggedSmallManager())
 
 require_once ("./common.inc.php");
 require_once ("./common_race.inc.php");
+require_once ("./common_user.inc.php");
 require_once ("./lib/oris_sync.inc.php");
 
 $gr_id = (IsSet($gr_id) && is_numeric($gr_id)) ? (int)$gr_id : 0;
@@ -32,7 +33,7 @@ db_Connect();
 
 $sub_query = (IsLoggedRegistrator() || IsLoggedManager()) ? '' : ' AND '.TBL_USER.'.chief_id = '.$usr->user_id.' OR '.TBL_USER.'.id = '.$usr->user_id;
 
-$query = 'SELECT '.TBL_USER.'.id AS user_id, '.TBL_ZAVXUS.'.id AS registration_id, '.TBL_ZAVXUS.'.* FROM '.TBL_USER.' LEFT JOIN '.TBL_ZAVXUS.' ON '.TBL_USER.'.id = '.TBL_ZAVXUS.'.id_user AND '.TBL_ZAVXUS.'.id_zavod='.$id.' WHERE '.TBL_USER.'.hidden = 0'.$sub_query;
+$query = 'SELECT '.TBL_USER.'.id AS user_id, '.TBL_ZAVXUS.'.id AS registration_id, '.TBL_USER.'.reg AS user_reg, '.TBL_USER.'.clenstvi AS user_clenstvi, '.TBL_ZAVXUS.'.* FROM '.TBL_USER.' LEFT JOIN '.TBL_ZAVXUS.' ON '.TBL_USER.'.id = '.TBL_ZAVXUS.'.id_user AND '.TBL_ZAVXUS.'.id_zavod='.$id.' WHERE '.TBL_USER.'.hidden = 0'.$sub_query;
 
 @$vysledek=query_db($query);
 
@@ -51,6 +52,7 @@ $deadlineOverride = IsLoggedAdmin() || IsLoggedRegistrator();
 $has_ext_id = !empty($zaznam_z['ext_id']);
 $sync_allowed = $has_ext_id && $registrationOpen;
 $sync_queue = [];
+$membership_skipped = [];
 $local_only_changes = false;
 
 // vicedenni (etapovy) zavod - vyber etap se preberě ze zaskrtavatek, pokud nejsou
@@ -90,7 +92,7 @@ while ($zaznamZ=mysqli_fetch_assoc($vysledek))
 		$row_zx = null;
 		if ($zaznamZ['registration_id'] !== null) {
 			$row_zx = $zaznamZ;
-			unset($row_zx['user_id'], $row_zx['registration_id']);
+			unset($row_zx['user_id'], $row_zx['registration_id'], $row_zx['user_reg'], $row_zx['user_clenstvi']);
 		}
 		$termClosedForUser = !$deadlineOverride && !$registrationOpen;
 		// Only fall back to the deadline-aware helper for a field once its own service
@@ -201,7 +203,11 @@ while ($zaznamZ=mysqli_fetch_assoc($vysledek))
 		}
 		else
 		{
-			if ($kat != "")
+			if ($kat != "" && !CanMembershipEnterRace($zaznamZ['user_clenstvi'], $zaznam_z))
+			{	// new, ale typ clenstvi ji nedovoluje
+				$membership_skipped[] = 'Reg.č. '.$g_shortcut.RegNumToStr($zaznamZ['user_reg']).': '.GetMembershipDeniedMessage($zaznamZ['user_clenstvi']);
+			}
+			else if ($kat != "")
 			{	// new
 				$kat=correct_sql_string($kat);
 				$poz=correct_sql_string($poz);
@@ -302,6 +308,14 @@ if ($sync_allowed && count($sync_queue) > 0) {
 ?>
 <?php
 $return_url = ($gr_id != 0) ? $g_baseadr.'race_regs_all.php?gr_id='.$gr_id.'&id='.$id : $g_baseadr.'race_regs_all.php?id='.$id;
+if (!empty($membership_skipped)) { ?>
+	<div style="color: red; font-weight: bold; padding: 20px; border: 1px solid red; margin: 20px; font-family: sans-serif;">
+		Některé přihlášky nebyly uloženy:<br><br>
+		<?php echo implode('<br>', array_map('htmlspecialchars', $membership_skipped)); ?>
+		<br><br>
+		<a href="<?php echo htmlspecialchars($return_url); ?>">Zpět na přehled</a>
+	</div>
+<?php }
 if (!empty($sync_errors)) { ?>
 	<div style="color: red; font-weight: bold; padding: 20px; border: 1px solid red; margin: 20px; font-family: sans-serif;">
 		Chyby při synchronizaci s ORIS:<br><br>
@@ -318,7 +332,7 @@ if (!empty($sync_warns)) { ?>
 		<a href="<?php echo htmlspecialchars($return_url); ?>">Zpět na přehled</a>
 	</div>
 <?php }
-if (empty($sync_errors) && empty($sync_warns)) {
+if (empty($sync_errors) && empty($sync_warns) && empty($membership_skipped)) {
 	header("Location: $return_url");
 	exit;
 } ?>
