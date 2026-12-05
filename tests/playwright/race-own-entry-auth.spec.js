@@ -100,20 +100,29 @@ test.describe('Member race entry authorization', () => {
       });
       expect(cancel.url).toContain('error.php?code=21');
 
-      // own id_us, but id_z of another member's entry
-      await postFormInSession(
+      const change = await postFormInSession(
+        page,
+        './us_race_regon_exc.php',
+        entryFields(state.race.id, state.other.user_id, { id_z: String(otherEntryId), kat: 'D21' }),
+      );
+      expect(change.url).toContain('error.php?code=21');
+
+      // The legacy id_z field is ignored; the race and current user determine the entry.
+      const ownEntry = await postFormInSession(
         page,
         './us_race_regon_exc.php',
         entryFields(state.race.id, state.member.user_id, { id_z: String(otherEntryId), kat: 'D21' }),
       );
+      expect(ownEntry.ok).toBeTruthy();
+      expect(ownEntry.url).not.toContain('error.php');
     });
 
     const detail = await getRaceDetail(browser, state.race.id);
     expect(entryOf(detail, state.other.user_id)?.category).toBe('H21');
-    expect(entryOf(detail, state.member.user_id)).toBeUndefined();
+    expect(entryOf(detail, state.member.user_id)?.category).toBe('D21');
   });
 
-  test('member can still enter their own entry', async ({ browser }) => {
+  test('member can resubmit their own registration without creating a duplicate', async ({ browser }) => {
     await withRole(browser, 'member', async (page) => {
       const result = await postFormInSession(
         page,
@@ -122,7 +131,9 @@ test.describe('Member race entry authorization', () => {
       );
       expect(result.url).not.toContain('error.php');
     });
-    expect(entryOf(await getRaceDetail(browser, state.race.id), state.member.user_id)?.category).toBe('H21');
+    const detail = await getRaceDetail(browser, state.race.id);
+    expect(entryOf(detail, state.member.user_id)?.category).toBe('H21');
+    expect(detail.everyone.filter((entry) => entry.user_id === state.member.user_id)).toHaveLength(1);
   });
 
   test('member can edit their own entry', async ({ browser }) => {
@@ -139,7 +150,6 @@ test.describe('Member race entry authorization', () => {
         page,
         './us_race_regon_exc.php',
         entryFields(state.race.id, state.member.user_id, {
-          id_z: String(state.memberEntryId),
           kat: 'D21',
         }),
       );
@@ -149,7 +159,7 @@ test.describe('Member race entry authorization', () => {
     expect(entryOf(await getRaceDetail(browser, state.race.id), state.member.user_id)?.category).toBe('D21');
   });
 
-  test('member cannot edit their own entry using a different race ID', async ({ browser }) => {
+  test('registration uses the requested race and ignores an entry ID from another race', async ({ browser }) => {
     const today = new Date();
     const otherRace = await withRole(browser, 'registrar', (page) => createRace(page, {
       name: `Playwright own entry auth other race ${state.run.runId}`,
@@ -172,7 +182,7 @@ test.describe('Member race entry authorization', () => {
     });
 
     expect(entryOf(await getRaceDetail(browser, state.race.id), state.member.user_id)?.category).toBe('D21');
-    expect(entryOf(await getRaceDetail(browser, otherRace.id), state.member.user_id)).toBeUndefined();
+    expect(entryOf(await getRaceDetail(browser, otherRace.id), state.member.user_id)?.category).toBe('H21');
   });
 
   test('member can still cancel their own entry', async ({ browser }) => {
