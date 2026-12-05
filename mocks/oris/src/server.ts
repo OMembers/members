@@ -13,6 +13,7 @@ type MockSettings = {
   responseDelayMs: number;
   forceStatusCode: number;
   clubUserListForbidden: boolean;
+  eventListUpstream: boolean;
 };
 
 type MockRow = RowDataPacket & {
@@ -25,6 +26,7 @@ type SettingsRow = RowDataPacket & {
   response_delay_ms: number;
   force_status_code: number;
   club_user_list_forbidden: number;
+  event_list_upstream: number;
 };
 
 type EventRow = MockRow & {
@@ -47,6 +49,8 @@ type EventRow = MockRow & {
   entry_start: string | null;
   org_abbr: string | null;
   region_id: string | null;
+  discipline_id: string | null;
+  version: number | null;
   cancelled: number | null;
 };
 
@@ -99,6 +103,8 @@ type ServiceRow = MockRow & {
 };
 
 const config = {
+  // ORIS datetimes (EntryStart, EntryDate1..3) are Czech local time, like real ORIS.
+  timezone: process.env.ORIS_MOCK_TIMEZONE ?? 'Europe/Prague',
   host: process.env.ORIS_MOCK_HOST ?? '0.0.0.0',
   port: parseInt(process.env.ORIS_MOCK_PORT ?? '10301', 10),
   dbHost: process.env.ORIS_MOCK_DB_HOST ?? 'db',
@@ -420,6 +426,14 @@ function normalizeDateTimeValue(value: unknown): string {
   return normalized;
 }
 
+function nullableDisciplineId(input: JsonObject): string | null {
+  const direct = nullableString(input, 'disciplineId', 'discipline_id');
+  if (direct !== null) return direct;
+  const nested = input.Discipline ?? input.discipline;
+  if (isPlainObject(nested)) return nullableString(nested, 'ID', 'id');
+  return nullableString(input, 'Discipline', 'discipline');
+}
+
 function nullableDateTime(input: JsonObject, ...keys: string[]): string | null {
   const value = inputValue(input, ...keys);
   return value === null ? null : normalizeDateTimeValue(value);
@@ -555,6 +569,8 @@ async function ensureDatabase(): Promise<void> {
       entry_start DATETIME NULL,
       org_abbr VARCHAR(32) NULL,
       region_id VARCHAR(255) NULL,
+      discipline_id VARCHAR(255) NULL,
+      version INT NOT NULL DEFAULT 1,
       cancelled TINYINT(1) NULL,
       proxy_only TINYINT(1) NOT NULL DEFAULT 1,
       deleted TINYINT(1) NOT NULL DEFAULT 0,
@@ -569,6 +585,12 @@ async function ensureDatabase(): Promise<void> {
     ADD COLUMN IF NOT EXISTS stage1_id VARCHAR(32) NULL AFTER stages,
     ADD COLUMN IF NOT EXISTS stage2_id VARCHAR(32) NULL AFTER stage1_id,
     ADD COLUMN IF NOT EXISTS stage3_id VARCHAR(32) NULL AFTER stage2_id
+  `);
+
+  await pool.query(`
+    ALTER TABLE mock_events
+    ADD COLUMN IF NOT EXISTS discipline_id VARCHAR(255) NULL AFTER region_id,
+    ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1 AFTER discipline_id
   `);
 
   await pool.query(`
@@ -679,6 +701,11 @@ async function ensureDatabase(): Promise<void> {
   `);
 
   await pool.query(`
+    ALTER TABLE mock_settings
+    ADD COLUMN IF NOT EXISTS event_list_upstream TINYINT(1) NOT NULL DEFAULT 1
+  `);
+
+  await pool.query(`
     INSERT INTO mock_settings (settings_key)
     VALUES ('default')
     ON DUPLICATE KEY UPDATE settings_key = VALUES(settings_key)
@@ -687,7 +714,7 @@ async function ensureDatabase(): Promise<void> {
 
 async function getSettings(): Promise<MockSettings> {
   const [rows] = await pool.query<SettingsRow[]>(
-    'SELECT mode, response_delay_ms, force_status_code, club_user_list_forbidden FROM mock_settings WHERE settings_key = ? LIMIT 1',
+    'SELECT mode, response_delay_ms, force_status_code, club_user_list_forbidden, event_list_upstream FROM mock_settings WHERE settings_key = ? LIMIT 1',
     ['default'],
   );
 
@@ -697,6 +724,7 @@ async function getSettings(): Promise<MockSettings> {
     responseDelayMs: Number(row?.response_delay_ms ?? 0),
     forceStatusCode: Number(row?.force_status_code ?? 503),
     clubUserListForbidden: !!row?.club_user_list_forbidden,
+    eventListUpstream: row ? !!row.event_list_upstream : true,
   };
 }
 
@@ -707,15 +735,16 @@ async function updateSettings(patch: Partial<MockSettings>): Promise<MockSetting
     responseDelayMs: Math.max(0, Math.min(600000, patch.responseDelayMs ?? current.responseDelayMs)),
     forceStatusCode: Math.max(400, Math.min(599, patch.forceStatusCode ?? current.forceStatusCode)),
     clubUserListForbidden: patch.clubUserListForbidden ?? current.clubUserListForbidden,
+    eventListUpstream: patch.eventListUpstream ?? current.eventListUpstream,
   };
 
   await pool.query(
     `
       UPDATE mock_settings
-      SET mode = ?, response_delay_ms = ?, force_status_code = ?, club_user_list_forbidden = ?
+      SET mode = ?, response_delay_ms = ?, force_status_code = ?, club_user_list_forbidden = ?, event_list_upstream = ?
       WHERE settings_key = ?
     `,
-    [next.mode, next.responseDelayMs, next.forceStatusCode, next.clubUserListForbidden ? 1 : 0, 'default'],
+    [next.mode, next.responseDelayMs, next.forceStatusCode, next.clubUserListForbidden ? 1 : 0, next.eventListUpstream ? 1 : 0, 'default'],
   );
 
   return next;
@@ -919,9 +948,13 @@ function composeEvent(row: EventRow, classRows: EventClassRow[], upstreamEvent: 
   overlayDateTimeValue(row.entry_start, (value) => { overlay.EntryStart = value; });
   overlayValue(row.org_abbr, (value) => { overlay.Org1 = { Abbr: value }; });
   overlayValue(row.region_id, (value) => { overlay.Regions = composeRegions(value); });
+  overlayValue(row.discipline_id, (value) => { overlay.Discipline = { ID: value }; });
+  overlayValue(row.version, (value) => { overlay.Version = String(value); });
   overlayValue(row.cancelled, (value) => { overlay.Cancelled = Number(value); });
 
   const merged = normalizeEventPayload(mergeJson(base, overlay));
+  // Regions is a set keyed Region_<ID>: a stored list replaces the base one instead of adding to it.
+  if (overlay.Regions !== undefined) merged.Regions = overlay.Regions;
   merged.Classes = composeClasses(merged.Classes, classRows);
   return merged;
 }
@@ -1096,6 +1129,23 @@ async function findEventByClass(classId: string): Promise<JsonObject | null> {
   return classRows[0] ? getEvent(classRows[0].event_id) : null;
 }
 
+/** Offset of config.timezone from UTC at the given moment, in ms. */
+function zoneOffsetMs(epochMs: number): number {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: config.timezone, hourCycle: 'h23',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(epochMs));
+  const p = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, Number(part.value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(epochMs / 1000) * 1000;
+}
+
+/** ORIS local datetime ('YYYY-MM-DDTHH:MM:SS', config.timezone) -> epoch ms, NaN when invalid. */
+function orisLocalToEpoch(local: string): number {
+  const asUtc = Date.parse(`${local}Z`);
+  if (!Number.isFinite(asUtc)) return NaN;
+  return asUtc - zoneOffsetMs(asUtc - zoneOffsetMs(asUtc));
+}
+
 type EntryMutationValidation =
   | { type: 'ok' }
   | { type: 'closedRegistration' }
@@ -1127,6 +1177,15 @@ function validateEntryMutation(
     return { type: 'missingStages' };
   }
 
+  // Entries are refused before the entry window opens, like real ORIS ("Mimo termín přihlášek").
+  const entryStart = normalizeDateTimeValue(event.EntryStart).replace(' ', 'T');
+  if (entryStart) {
+    const entryStartTimestamp = orisLocalToEpoch(entryStart);
+    if (Number.isFinite(entryStartTimestamp) && entryStartTimestamp > Date.now()) {
+      return { type: 'closedRegistration' };
+    }
+  }
+
   const deadlineTimestamps = [
     event.EntryDate1,
     event.EntryDate2,
@@ -1134,7 +1193,7 @@ function validateEntryMutation(
   ].flatMap((value) => {
     const deadline = normalizeDateTimeValue(value).replace(' ', 'T');
     if (!deadline) return [];
-    const timestamp = Date.parse(`${deadline}Z`);
+    const timestamp = orisLocalToEpoch(deadline);
     return Number.isFinite(timestamp) ? [timestamp] : [];
   });
   const deadline = Math.max(...deadlineTimestamps);
@@ -1183,6 +1242,7 @@ async function writeEventClasses(eventId: string, classes: JsonObject[], proxyOn
       `
         INSERT INTO mock_event_classes (event_id, class_id, name, fee, proxy_only, deleted)
         VALUES (?, ?, ?, ?, ?, 0)
+        ON DUPLICATE KEY UPDATE name = VALUES(name), fee = VALUES(fee), proxy_only = VALUES(proxy_only), deleted = 0
       `,
       [eventId, classId, nullableString(cls, 'Name', 'name'), nullableNumber(cls, 'Fee', 'fee'), proxyOnly ? 1 : 0],
     );
@@ -1222,6 +1282,7 @@ async function replaceEventClasses(eventId: string, classes: JsonObject[], proxy
       `
         INSERT INTO mock_event_classes (event_id, class_id, name, fee, proxy_only, deleted)
         VALUES (?, ?, ?, ?, ?, 1)
+        ON DUPLICATE KEY UPDATE name = VALUES(name), fee = VALUES(fee), proxy_only = VALUES(proxy_only), deleted = 1
       `,
       [eventId, classId, nullableString(cls, 'Name', 'name'), nullableNumber(cls, 'Fee', 'fee'), proxyOnly ? 1 : 0],
     );
@@ -1305,10 +1366,10 @@ async function upsertEvent(input: JsonObject): Promise<JsonObject> {
       INSERT INTO mock_events (
         id, date, name, place, stages, stage1_id, stage2_id, stage3_id,
         sport_id, level_id, ranking, entry_date1, entry_date2,
-        entry_date3, entry_koef2, entry_koef3, entry_start, org_abbr, region_id, cancelled,
+        entry_date3, entry_koef2, entry_koef3, entry_start, org_abbr, region_id, discipline_id, cancelled,
         proxy_only, deleted
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
       ON DUPLICATE KEY UPDATE
         date = COALESCE(VALUES(date), date),
         name = COALESCE(VALUES(name), name),
@@ -1328,6 +1389,8 @@ async function upsertEvent(input: JsonObject): Promise<JsonObject> {
         entry_start = COALESCE(VALUES(entry_start), entry_start),
         org_abbr = COALESCE(VALUES(org_abbr), org_abbr),
         region_id = COALESCE(VALUES(region_id), region_id),
+        discipline_id = COALESCE(VALUES(discipline_id), discipline_id),
+        version = version + 1,
         cancelled = COALESCE(VALUES(cancelled), cancelled),
         proxy_only = VALUES(proxy_only),
         deleted = 0
@@ -1352,6 +1415,7 @@ async function upsertEvent(input: JsonObject): Promise<JsonObject> {
       nullableDateTime(input, 'entryStart', 'EntryStart'),
       nullableString(input, 'org', 'Org1Abbr') ?? (generatedRace ? config.defaultClubAbbr : null),
       nullableIdList(input, 'regionIds', 'regionId', 'Regions') ?? (generatedRace ? 'JM' : null),
+      nullableDisciplineId(input),
       nullableBool(input, 'cancelled', 'Cancelled'),
       proxyOnly ? 1 : 0,
     ],
@@ -1516,7 +1580,11 @@ async function handleGetEvent(req: Request, res: Response): Promise<void> {
 async function handleGetEventList(req: Request, res: Response): Promise<void> {
   const dateFrom = firstValue(req.query.datefrom) ?? '0000-00-00';
   const dateTo = firstValue(req.query.dateto) ?? '9999-99-99';
-  const upstream = await fetchUpstream(new URLSearchParams(req.query as Record<string, string>));
+  const sportFilter = firstValue(req.query.sport);
+  const settings = await getSettings();
+  const upstream = settings.eventListUpstream
+    ? await fetchUpstream(new URLSearchParams(req.query as Record<string, string>))
+    : null;
   const baseItems = upstream?.Status === 'OK' && Array.isArray(upstream.Data) ? upstream.Data as JsonObject[] : [];
   const [rows] = await pool.query<EventRow[]>('SELECT * FROM mock_events');
   const withClasses = await Promise.all(rows.map(async (row) => ({
@@ -1537,7 +1605,11 @@ async function handleGetEventList(req: Request, res: Response): Promise<void> {
     const base = merged.get(row.id) ?? null;
     merged.set(row.id, composeEvent(row, classes, base));
   }
-  res.json(apiOk(Array.from(merged.values())));
+  let events = Array.from(merged.values());
+  if (sportFilter !== undefined && sportFilter !== '') {
+    events = events.filter((event) => isPlainObject(event.Sport) && asString(event.Sport.ID) === sportFilter);
+  }
+  res.json(apiOk(events));
 }
 
 async function handleGetRegistration(req: Request, res: Response): Promise<void> {
@@ -2191,6 +2263,7 @@ function renderTestbenchPage(
         { name: 'org', row: 'org_abbr', label: 'Org abbr' },
         { name: 'regionIds', row: 'region_id', label: 'Oblast', type: 'checkboxGroup', source: 'regions', defaultValue: ['JM'], wide: true },
         { name: 'classes', label: 'Classes', type: 'classList', defaultValue: 'H21;D21;H35', wide: true },
+        { name: 'disciplineId', row: 'discipline_id', label: 'Discipline ID' },
         { name: 'cancelled', row: 'cancelled', label: 'Cancelled', type: 'checkbox' },
       ],
       users: [
@@ -2608,6 +2681,7 @@ async function main(): Promise<void> {
       responseDelayMs: req.body.responseDelayMs === undefined ? undefined : asNumber(req.body.responseDelayMs, 0),
       forceStatusCode: req.body.forceStatusCode === undefined ? undefined : asNumber(req.body.forceStatusCode, 503),
       clubUserListForbidden: req.body.clubUserListForbidden === undefined ? undefined : asBool(req.body.clubUserListForbidden),
+      eventListUpstream: req.body.eventListUpstream === undefined ? undefined : asBool(req.body.eventListUpstream),
     });
     res.redirect(`${TESTBENCH_BASE}?tab=network`);
   });
@@ -2636,6 +2710,7 @@ async function main(): Promise<void> {
       responseDelayMs: req.body.responseDelayMs === undefined ? undefined : asNumber(req.body.responseDelayMs, 0),
       forceStatusCode: req.body.forceStatusCode === undefined ? undefined : asNumber(req.body.forceStatusCode, 503),
       clubUserListForbidden: req.body.clubUserListForbidden === undefined ? undefined : asBool(req.body.clubUserListForbidden),
+      eventListUpstream: req.body.eventListUpstream === undefined ? undefined : asBool(req.body.eventListUpstream),
     });
 
     res.json(settings);
@@ -2647,7 +2722,7 @@ async function main(): Promise<void> {
     await pool.query('DELETE FROM mock_event_classes');
     await pool.query('DELETE FROM mock_events');
     await pool.query('DELETE FROM mock_users');
-    await updateSettings({ mode: 'normal' });
+    await updateSettings({ mode: 'normal', eventListUpstream: true });
     res.json({ ok: true });
   });
 

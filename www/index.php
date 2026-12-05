@@ -130,6 +130,12 @@ if($g_is_system_running || IsLoggedAdmin())
 						else
 							require_once "./news.inc.php";
 						break;
+					case 5:
+						if (!empty($g_oris_auto_sync))
+							require_once "./us_race_filter.inc.php";
+						else
+							require_once "./news.inc.php";
+						break;
 					case 10: //finance
 						if ($g_enable_finances)
 							require_once "./us_finance.inc.php";

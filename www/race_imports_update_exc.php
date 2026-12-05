@@ -11,102 +11,12 @@ require_once ("./url.inc.php");
 require_once ("./ctable.inc.php");
 require_once ("./connectors.php");
 require_once ("./lib/oris_sync.inc.php");
+require_once ("./lib/race_store.inc.php");
 
 if (!IsLoggedRegistrator())
 {
 	header("location: ".$g_baseadr."error.php?code=21");
 	exit;
-}
-
-require_once __DIR__.'/lib/race_import.php';
-
-function getChangedUpdates(array $raceRow, array $update): array
-{
-
-	$changed = [];
-
-	foreach ($update as $column => $value) {
-		if ((string)$raceRow[$column] !== (string)$value) {
-			$changed[$column] = $value;
-		}
-	}
-
-	return $changed;
-}
-
-function getChangedLabels(array $changedUpdates): array
-{
-	$labels = [
-		'ext_id' => 'ORIS ID',
-		'datum' => 'datum',
-		'datum2' => 'datum do',
-		'nazev' => 'název',
-		'misto' => 'místo',
-		'typ0' => 'typ akce',
-		'typ' => 'sport',
-		'zebricek' => 'žebříček',
-		'ranking' => 'ranking',
-		'odkaz' => 'odkaz',
-		'prihlasky' => 'počet termínů přihlášek',
-		'prihlasky1' => '1. termín přihlášek',
-		'prihlasky2' => '2. termín přihlášek',
-		'prihlasky3' => '3. termín přihlášek',
-		'prihlasky4' => '4. termín přihlášek',
-		'prihlasky5' => '5. termín přihlášek',
-		'etap' => 'počet etap',
-		'oddil' => 'pořádající oddíl',
-		'kategorie' => 'kategorie',
-		'vicedenni' => 'vícedenní',
-		'cancelled' => 'zrušení',
-		'entry_start' => 'otevření přihlášek',
-		'modify_flag' => 'příznak změny'
-	];
-	$changedLabels = [];
-
-	foreach (array_keys($changedUpdates) as $column) {
-		$changedLabels[] = $labels[$column] ?? $column;
-	}
-
-	return $changedLabels;
-}
-
-function fetchRaceRow(int $raceId)
-{
-	$sql = "SELECT id, ext_id, datum, datum2, nazev, misto, typ0, typ, zebricek, ranking, odkaz, prihlasky, prihlasky1, prihlasky2, prihlasky3, prihlasky4, prihlasky5, transport_do, ubytovani_do,  etap, oddil, kategorie, vicedenni, cancelled, entry_start, modify_flag"
-		." FROM ".TBL_RACE." WHERE id=? LIMIT 1";
-	$stmt = db_prepare($sql);
-	if ($stmt === false)
-		return false;
-
-	$rows = db_select($stmt, 'i', [$raceId]);
-	return !empty($rows) ? $rows[0] : false;
-}
-
-function executeRaceUpdate(int $raceId, array $changedUpdates): bool
-{
-	if (empty($changedUpdates))
-		return true;
-
-	$assignments = [];
-	$types = '';
-	$params = [];
-
-	foreach ($changedUpdates as $column => $value) {
-		$assignments[] = $column.'=?';
-		$types .= is_int($value) ? 'i' : 's';
-		$params[] = $value;
-	}
-
-	$types .= 'i';
-	$params[] = $raceId;
-
-	$sql = "UPDATE ".TBL_RACE." SET ".implode(', ', $assignments)." WHERE id=?";
-	$stmt = db_prepare($sql);
-	if ($stmt === false)
-		return false;
-
-	$result = db_exec($stmt, $types, $params);
-	return ($result !== false);
 }
 
 $connector = ConnectorFactory::create();
@@ -207,25 +117,11 @@ else {
 		$syncNote = '';
 		if (array_key_exists('entry_start', $changedUpdates)) {
 			$newEntryStart = $changedUpdates['entry_start'];
-			$entryStartOpen = empty($newEntryStart) || strtotime($newEntryStart) <= time();
+			$entryStartOpen = empty($newEntryStart) || OrisLocalTimestamp($newEntryStart) <= time();
 			if ($entryStartOpen) {
-				global $g_oris_club_key;
-				if (!empty($g_oris_club_key)) {
-					$service = OrisIntegrationServiceFactory::create();
-					$pendingQuery = query_db("SELECT * FROM `" . TBL_ZAVXUS . "` WHERE `id_zavod` = " . (int)$race_id . " AND `sync_status` = 'PENDING_CREATE'");
-					$syncedCount = 0;
-					$failedCount = 0;
-					while ($pendingRow = mysqli_fetch_assoc($pendingQuery)) {
-						$res = processEntry($pendingRow, 'create', $service);
-						if ($res === true) {
-							$syncedCount++;
-						} elseif ($res !== null) {
-							$failedCount++;
-						}
-					}
-					if ($syncedCount > 0 || $failedCount > 0) {
-						$syncNote = '; sync přihlášek: ' . $syncedCount . ' OK' . ($failedCount > 0 ? ', ' . $failedCount . ' chyb' : '');
-					}
+				$flush = FlushPendingOrisEntries((int)$race_id);
+				if ($flush['ok'] > 0 || $flush['failed'] > 0) {
+					$syncNote = '; sync přihlášek: ' . $flush['ok'] . ' OK' . ($flush['failed'] > 0 ? ', ' . $flush['failed'] . ' chyb' : '');
 				}
 			}
 		}

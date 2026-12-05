@@ -29,10 +29,23 @@ class OrisIntegrationService {
 
     private $apiUrl;
     private $clubKey;
+    /** Unix time by which every call must be finished (entries cron run budget); null = no cap. */
+    private $deadline = null;
+
+    /** Calls are not started with less than this many seconds left before the deadline. */
+    public const DEADLINE_MIN_CALL_SECONDS = 5;
 
     public function __construct($clubKey = null, $apiUrl = null) {
         $this->clubKey = empty($clubKey) ? null : $clubKey;
         $this->apiUrl = self::normalizeApiUrl($apiUrl ?? (self::DEFAULT_BASE_URL . 'API/'));
+    }
+
+    /**
+     * Caps every following call at the time left until $deadline (unix time, null = default
+     * timeouts). Used only by the entries cron so that a run ends within its budget.
+     */
+    public function setDeadline($deadline) {
+        $this->deadline = ($deadline === null) ? null : (float)$deadline;
     }
 
     public function hasClubKey() {
@@ -84,6 +97,18 @@ class OrisIntegrationService {
         foreach ($logParams as $k => $v) {
             $paramStr .= "  $k=$v";
         }
+        $timeout = 30;
+        $connectTimeout = 10;
+        if ($this->deadline !== null) {
+            $left = $this->deadline - microtime(true);
+            if ($left < self::DEADLINE_MIN_CALL_SECONDS) {
+                $this->log('  << skipped ' . $method . ': run budget exhausted');
+                throw new OrisNetworkException('Run budget exhausted, ORIS call not started.');
+            }
+            $timeout = (int)min(30, ceil($left));
+            $connectTimeout = min($connectTimeout, $timeout);
+        }
+
         $this->log(($isPost ? 'POST' : 'GET') . ' ' . $method . $paramStr);
 
         $ch = curl_init();
@@ -101,8 +126,8 @@ class OrisIntegrationService {
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $connectTimeout);
+        curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
 
         $response = curl_exec($ch);
 
@@ -215,12 +240,16 @@ class OrisIntegrationService {
         return $this->makeRequest('getEvent', ['id' => $eventId]);
     }
 
-    public function getEventList($fromDate, $toDate, $all = 1) {
-        return $this->makeRequest('getEventList', [
+    public function getEventList($fromDate, $toDate, $all = 1, $sport = null) {
+        $params = [
             'all' => $all,
             'datefrom' => $fromDate,
             'dateto' => $toDate
-        ]);
+        ];
+        if ($sport !== null) {
+            $params['sport'] = $sport;
+        }
+        return $this->makeRequest('getEventList', $params);
     }
 
     public function getRegistration($sport, $year) {

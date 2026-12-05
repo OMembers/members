@@ -8,22 +8,25 @@ DrawPageTitle('Hromadné přihlášky na závody');
 require_once ("./common_race.inc.php");
 require_once ('./url.inc.php');
 require_once ('./ct_renderer_races.inc.php');
+require_once ('./race_view.inc.php');
 
 $fA = $_REQUEST['fA'] ?? null;
 $fB = $_REQUEST['fB'] ?? null;
 $fC = $_REQUEST['fC'] ?? null;
 $fD = $_REQUEST['fD'] ?? null;
+$fE = $_GET['fE'] ?? null;
 
 $fA = (IsSet($fA) && is_numeric($fA)) ? (int)$fA : 0;
 $fB = (IsSet($fB) && is_numeric($fB)) ? (int)$fB : 0;
 $fC = (IsSet($fC) && is_numeric($fC)) ? (int)$fC : 0;  // old races
 $fD = (IsSet($fD) && is_numeric($fD)) ? (int)$fD : 0;  // type 0
-$sql_sub_query = form_filter_racelist('index.php?id='.$id.(($subid != 0) ? '&subid='.$subid : ''),$fA,$fB,$fC,$fD);
+$fE = (IsSet($fE) && is_numeric($fE) && (int)$fE === 1) ? 1 : 0;  // 0 = Naše závody, 1 = Všechny závody
+$sql_sub_query = form_filter_racelist('index.php?id='.$id.(($subid != 0) ? '&subid='.$subid : ''),$fA,$fB,$fC,$fD,'',$fE);
 
 //when show all races reverse order
 $order = ($fC == 1) ? "desc" : "";
 
-$query = "SELECT id,datum,datum2,prihlasky,prihlasky1,prihlasky2,prihlasky3,prihlasky4,prihlasky5,transport_do,ubytovani_do,transport,ubytovani,nazev,oddil,ranking,typ0,typ,vicedenni,odkaz,misto,kapacita,prihlasenych,cancelled FROM ".TBL_RACE.$sql_sub_query." ORDER BY datum $order, datum2 $order, id $order";
+$query = "SELECT id,datum,datum2,prihlasky,prihlasky1,prihlasky2,prihlasky3,prihlasky4,prihlasky5,transport_do,ubytovani_do,transport,ubytovani,nazev,oddil,ranking,typ0,typ,vicedenni,odkaz,misto,kapacita,prihlasenych,cancelled,ext_id,oris_level,oris_region,visibility,zebricek FROM ".TBL_RACE.$sql_sub_query." ORDER BY datum $order, datum2 $order, id $order";
 @$vysledek=query_db($query);
 
 ?>
@@ -43,6 +46,8 @@ $query = "SELECT id,datum,datum2,prihlasky,prihlasky1,prihlasky2,prihlasky3,prih
 <?
 // Fetch all rows into array
 $zaznamy  = $vysledek ? mysqli_fetch_all($vysledek, MYSQLI_ASSOC) : [];
+if ($fE == 0)
+	$zaznamy = RaceDefaultViewFilter($zaznamy, (int)$usr->user_id);
 $num_rows = count ($zaznamy);
 
 $renderer_option['curr_date'] = GetCurrentDate();

@@ -29,6 +29,8 @@ class RaceDTO {
     public ?int $cancelled;
     public ?string $entry_start;
     public ?string $typ0;
+    public ?int $oris_level;
+    public ?string $oris_region;
 
     public function __construct($data = []) {
         if (!is_array($data)) {
@@ -63,6 +65,8 @@ class RaceDTO {
         $this->cancelled = $data['cancelled'] ?? null;
         $this->entry_start = $data['entry_start'] ?? null;
         $this->typ0 = $data['typ0'] ?? null;
+        $this->oris_level = $data['oris_level'] ?? null;
+        $this->oris_region = $data['oris_region'] ?? null;
     }
 }
 

@@ -44,6 +44,15 @@ DrawPageSubTitle('V rozmezí od '.$from.' do '.$to);
 <TD width="90%" ALIGN=left>
 <CENTER>
 <?
+if (!empty($g_oris_auto_sync))
+{
+?>
+<FORM METHOD="POST" ACTION="./race_imports_sync_exc.php">
+Automatická synchronizace závodů z ORISu <INPUT TYPE="submit" VALUE="Synchronizovat teď">
+</FORM>
+<BR>
+<?
+}
 
 $data_tbl = new html_table_mc();
 $col = 0;

@@ -26,22 +26,26 @@ db_Connect();
 
 require_once ('common_race.inc.php');
 require_once ('url.inc.php');
+require_once ('race_view.inc.php');
 
 $curr_date = GetCurrentDate();
 //$curr_date = mktime (0,0,0,6,1,2010);
 
 $d1 = $curr_date;
 
-$query="SELECT id,datum,typ,datum2,prihlasky,prihlasky1,prihlasky2,prihlasky3,prihlasky4,prihlasky5,transport_do,ubytovani_do,nazev,vicedenni,odkaz,vedouci,oddil,misto,cancelled,typ0, ubytovani, transport, zebricek, ranking, etap, poznamka FROM ".TBL_RACE.' WHERE datum >= '.$d1.' || datum2 >= '.$d1.' ORDER BY datum, datum2, id';
+$query="SELECT id,datum,typ,datum2,prihlasky,prihlasky1,prihlasky2,prihlasky3,prihlasky4,prihlasky5,transport_do,ubytovani_do,nazev,vicedenni,odkaz,vedouci,oddil,misto,cancelled,typ0, ubytovani, transport, zebricek, ranking, etap, poznamka, ext_id, oris_level, oris_region, visibility FROM ".TBL_RACE.' WHERE datum >= '.$d1.' || datum2 >= '.$d1.' ORDER BY datum, datum2, id';
 @$vysledek=$db_conn->query($query);
+$zaznamy = $vysledek ? mysqli_fetch_all($vysledek, MYSQLI_ASSOC) : [];
+if (($_GET['all'] ?? '') !== '1')
+	$zaznamy = RaceDefaultViewFilter($zaznamy, null);
 
 $data = array();
 $data['Format'] = 'json';
 $data['Source'] = 'members';
 
-if (mysqli_num_rows($vysledek) > 0)
+if (count($zaznamy) > 0)
 {
-	while ($zaznam=mysqli_fetch_array($vysledek))
+	foreach ($zaznamy as $zaznam)
 	{
 		$race_key = 'Race_'.$zaznam['id'];
 		
