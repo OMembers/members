@@ -58,11 +58,8 @@ else
 $zebricek2 = CreateZebricekNumber($zebricek);
 $modify_flag = $g_modify_flag [1]['id'];
 
-$prihlasky1 = String2DateDMY($prihlasky1);
-$prihlasky2 = String2DateDMY($prihlasky2);
-$prihlasky3 = String2DateDMY($prihlasky3);
-$prihlasky4 = String2DateDMY($prihlasky4);
-$prihlasky5 = String2DateDMY($prihlasky5);
+$deadlineValues = RaceDeadlineFormValues($_POST);
+foreach ($deadlineValues as $field => $value) $$field = $value;
 $prihlasky = 0;
 if($prihlasky1 != 0) $prihlasky++;
 if($prihlasky2 != 0) $prihlasky++;
@@ -119,6 +116,8 @@ else
 		'kapacita' => $kapacita,
 		'kategorie' => (string)$kategorie,
 		'entry_start' => ($entryStart !== '') ? $entryStart : null,
+		'transport_do' => ($transport_do === 'NULL') ? null : (int)$transport_do,
+		'ubytovani_do' => ($ubytovani_do === 'NULL') ? null : (int)$ubytovani_do,
 		'vedouci' => 0,
 		'poslano' => 0,
 	]);

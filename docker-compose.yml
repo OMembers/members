@@ -13,13 +13,15 @@ services:
       - ./:/var/www/html/members    # mount the repository; Apache exposes only the www runtime
   db:
     image: mariadb:10.11
+    command: ["--default-time-zone=SYSTEM"]
     environment:
+      TZ: Europe/Prague    # CET/CEST according to the date, including daylight saving
       MARIADB_ROOT_PASSWORD: dev4password
-      MARIADB_DATABASE: members
+      MARIADB_DATABASE: d235220_members
       MARIADB_USER: appuser
       MARIADB_PASSWORD: apppass
     healthcheck:
-      test: ["CMD-SHELL", "mariadb -uroot -p\"$${MARIADB_ROOT_PASSWORD}\" -e \"SELECT 1 FROM members.tst_accounts LIMIT 1\" >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "mariadb -uroot -p\"$${MARIADB_ROOT_PASSWORD}\" -e \"SELECT 1 FROM d235220_members.tst_accounts LIMIT 1\" >/dev/null 2>&1"]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -28,7 +30,7 @@ services:
       # persistent database storage
       - ./db_data/test:/var/lib/mysql    #this line maps the content of ./db_data/dev in your pc to the /var/lib/mysql of the container
       # initial database content
-      - ./docker/db_init/d235220_members_latest.sql:/docker-entrypoint-initdb.d/d235220_members.sql
+      - ./docker/db_init/d235220_members.sql:/docker-entrypoint-initdb.d/d235220_members.sql:ro
   phpmyadmin:
     image: phpmyadmin/phpmyadmin
     ports:

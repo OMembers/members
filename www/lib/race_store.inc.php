@@ -1,14 +1,16 @@
 <?php
 // Shared race store: insert/update of races from manual pages and ORIS sync.
 require_once dirname(__DIR__) . '/timezone.inc.php';
+require_once __DIR__ . '/race_deadlines.php';
 
-/** Day-timestamp columns of TBL_RACE: compared by calendar day (MembersSameDay), not by int. */
-const RACE_DAY_COLUMNS = ['datum', 'datum2', 'prihlasky1', 'prihlasky2', 'prihlasky3', 'prihlasky4', 'prihlasky5'];
+/** Day-timestamp columns of TBL_RACE: compared by calendar day (MembersSameDay), not by int.
+ *  Registration deadlines are exact timestamps (#72) and are compared exactly. */
+const RACE_DAY_COLUMNS = ['datum', 'datum2'];
 
-/** ORIS deadline timestamp -> DB value (normalised to manual-entry 00:00 of previous day). */
+/** ORIS deadline timestamp -> DB value, by the external deadline policy (RegistrationDeadline, #72). */
 function OrisDeadlineToDb($ts): int
 {
-	return !empty($ts) ? ((int)$ts - (int)$ts % 86400 - 86400) : 0;
+	return RegistrationDeadline($ts ?? 0);
 }
 
 function mapRaceTypeToDbEnum($typeValue, array $raceTypes): string
@@ -48,12 +50,12 @@ function createRaceUpdateMap(RaceDTO $raceInfo, array $raceRow, array $raceTypes
 	$vicedenni = ($raceInfo->vicedenni == 1) ? 1 : 0;
 	$datum2 = $vicedenni ? (int)$raceInfo->datum2 : 0;
 	$etap = $vicedenni ? max((int)$raceInfo->etap, 1) : 1;
-	// adjust the time according manual entry ( 00:00:00 )
+	// Apply the external deadline policy and leave locally defined terms 4/5 unchanged.
 	$prihlasky1 = OrisDeadlineToDb($raceInfo->prihlasky);
 	$prihlasky2 = OrisDeadlineToDb($raceInfo->prihlasky1);
 	$prihlasky3 = OrisDeadlineToDb($raceInfo->prihlasky2);
-	$prihlasky4 = (int)$raceRow['prihlasky4'];
-	$prihlasky5 = (int)$raceRow['prihlasky5'];
+	$prihlasky4 = RaceDeadlineTimestamp($raceRow['prihlasky4']);
+	$prihlasky5 = RaceDeadlineTimestamp($raceRow['prihlasky5']);
 
 	$prihlasky = 0;
 	if ($prihlasky1 != 0) $prihlasky++;
@@ -63,11 +65,11 @@ function createRaceUpdateMap(RaceDTO $raceInfo, array $raceRow, array $raceTypes
 	if ($prihlasky5 != 0) $prihlasky++;
 
 	$modify_flag = ($prihlasky != $raceRow['prihlasky']
-		|| !MembersSameDay($prihlasky1, $raceRow['prihlasky1'])
-		|| !MembersSameDay($prihlasky2, $raceRow['prihlasky2'])
-		|| !MembersSameDay($prihlasky3, $raceRow['prihlasky3'])
-		|| !MembersSameDay($prihlasky4, $raceRow['prihlasky4'])
-		|| !MembersSameDay($prihlasky5, $raceRow['prihlasky5'])) ? $GLOBALS['g_modify_flag'][0]['id'] : 0;
+		|| $prihlasky1 != $raceRow['prihlasky1']
+		|| $prihlasky2 != $raceRow['prihlasky2']
+		|| $prihlasky3 != $raceRow['prihlasky3']
+		|| $prihlasky4 != $raceRow['prihlasky4']
+		|| $prihlasky5 != $raceRow['prihlasky5']) ? $GLOBALS['g_modify_flag'][0]['id'] : 0;
 
 	if (!MembersSameDay($datum, $raceRow['datum']) || !MembersSameDay($datum2, $raceRow['datum2']))
 		$modify_flag += $GLOBALS['g_modify_flag'][2]['id'];
@@ -166,7 +168,7 @@ function getChangedLabels(array $changedUpdates): array
 
 function fetchRaceRow(int $raceId)
 {
-	$sql = "SELECT id, ext_id, datum, datum2, nazev, misto, typ0, typ, zebricek, ranking, odkaz, prihlasky, prihlasky1, prihlasky2, prihlasky3, prihlasky4, prihlasky5, etap, oddil, kategorie, vicedenni, cancelled, entry_start, oris_level, oris_region, modify_flag"
+	$sql = "SELECT id, ext_id, datum, datum2, nazev, misto, typ0, typ, zebricek, ranking, odkaz, prihlasky, prihlasky1, prihlasky2, prihlasky3, prihlasky4, prihlasky5, transport_do, ubytovani_do, etap, oddil, kategorie, vicedenni, cancelled, entry_start, oris_level, oris_region, modify_flag"
 		." FROM ".TBL_RACE." WHERE id=? LIMIT 1";
 	$stmt = db_prepare($sql);
 	if ($stmt === false)

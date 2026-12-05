@@ -7,6 +7,7 @@ if (!isset($g_external_is_connector))
 
 require_once __DIR__ . '/lib/OrisIntegrationService.php';
 require_once __DIR__ . '/lib/race_visibility.php';
+require_once __DIR__ . '/lib/race_deadlines.php';
 
 class RacePayement {
     public int $raceId;
@@ -203,9 +204,9 @@ class OrisCZConnector implements ConnectorInterface {
 				),
 				'ranking' => $raceData['Ranking'],
 				'odkaz' => $this->getRaceURL($raceData['ID']),
-				'prihlasky' => strtotime($raceData['EntryDate1']),
-				'prihlasky1' => strtotime($raceData['EntryDate2']),
-				'prihlasky2' => strtotime($raceData['EntryDate3']),
+				'prihlasky' => ParseOptionalDate($raceData['EntryDate1']),
+				'prihlasky1' => ParseOptionalDate($raceData['EntryDate2']),
+				'prihlasky2' => ParseOptionalDate($raceData['EntryDate3']),
 				'koeficient1' => $raceData['EntryKoef2'],
 				'koeficient2' => $raceData['EntryKoef3'],
 				'etap' => $raceData['Stages'],
@@ -219,7 +220,7 @@ class OrisCZConnector implements ConnectorInterface {
 				'oris_level' => isset($raceData['Level']['ID']) ? (int)$raceData['Level']['ID'] : null,
 				'oris_region' => OrisRegionString($raceData),
 			]);
-		} catch (OrisException $e) {
+		} catch (OrisException | InvalidArgumentException $e) {
 			return null;
 		}
 	}

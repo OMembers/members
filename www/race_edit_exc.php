@@ -62,19 +62,16 @@ else
 
 $zebricek2 = CreateZebricekNumber($zebricek);
 
-$prihlasky1 = String2DateDMY($prihlasky1);
-$prihlasky2 = String2DateDMY($prihlasky2);
-$prihlasky3 = String2DateDMY($prihlasky3);
-$prihlasky4 = String2DateDMY($prihlasky4);
-$prihlasky5 = String2DateDMY($prihlasky5);
+$result=query_db("SELECT * FROM ".TBL_RACE." WHERE id='$id'");
+$item=mysqli_fetch_array($result);
+$deadlineValues = RaceDeadlineFormValues($_POST, $item ?: []);
+foreach ($deadlineValues as $field => $value) $$field = $value;
 $prihlasky = 0;
 if($prihlasky1 != 0) $prihlasky++;
 if($prihlasky2 != 0) $prihlasky++;
 if($prihlasky3 != 0) $prihlasky++;
 if($prihlasky4 != 0) $prihlasky++;
 if($prihlasky5 != 0) $prihlasky++;
-$result=query_db("SELECT * FROM ".TBL_RACE." WHERE id='$id'");
-$item=mysqli_fetch_array($result);
 if ($item != FALSE)
 {	// zmena terminu prihlasek
 	// dates compared by calendar day: a day stored as midnight of another timezone is not a change
@@ -136,7 +133,7 @@ else
 	if (!empty($g_oris_auto_sync) && isset($visibility) && is_numeric($visibility))
 		$visibilitySql = ", visibility=".max(RV_SHOW_AUTO, min(RV_HIDE_ALWAYS, (int)$visibility));
 
-	$result=query_db("UPDATE ".TBL_RACE." SET ext_id='$ext_id', datum='$datum', datum2='$datum2', nazev='$nazev', misto='$misto', typ0='$typ0', typ='$typ', zebricek='$zebricek2', ranking='$ranking', prihlasky='$prihlasky', odkaz='$odkaz', prihlasky1='$prihlasky1', prihlasky2='$prihlasky2', prihlasky3='$prihlasky3', prihlasky4='$prihlasky4', prihlasky5='$prihlasky5', etap='$etap', poznamka='$poznamka', oddil='$oddil', modify_flag='$modify_flag', transport='$transport',  ubytovani='$accommodation', kapacita=$kapacitaSql, cancelled='$cancelled', entry_start=$entry_start_val$visibilitySql WHERE id='$id'")
+	$result=query_db("UPDATE ".TBL_RACE." SET ext_id='$ext_id', datum='$datum', datum2='$datum2', nazev='$nazev', misto='$misto', typ0='$typ0', typ='$typ', zebricek='$zebricek2', ranking='$ranking', prihlasky='$prihlasky', odkaz='$odkaz', prihlasky1='$prihlasky1', prihlasky2='$prihlasky2', prihlasky3='$prihlasky3', prihlasky4='$prihlasky4', prihlasky5='$prihlasky5', etap='$etap', poznamka='$poznamka', oddil='$oddil', modify_flag='$modify_flag', transport='$transport',  ubytovani='$accommodation', kapacita=$kapacitaSql, cancelled='$cancelled', entry_start=$entry_start_val, transport_do=$transport_do, ubytovani_do=$ubytovani_do$visibilitySql WHERE id='$id'")
 		or die("Chyba při provádění dotazu do databáze.");
 	if ($result == FALSE)
 		die ("Nepodařilo se změnit údaje o závodě.");

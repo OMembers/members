@@ -32,24 +32,33 @@ foreach ($cases as $name => $case) {
 }
 echo count($cases) . " race store limit cases passed\n";
 
-// OrisDeadlineToDb output is fixed (verified by the user, #78): UTC day of the timestamp minus one day.
-// ORIS '2026-12-20 23:59:59' gives the same DB value whether parsed in UTC or Europe/Prague.
-$deadlineCases = [
-    'Prague 23:59:59' => [1797807599, 1797638400],
-    'UTC 23:59:59' => [1797811199, 1797638400],
-    'summer noon' => [1782900000, 1782777600],
-    'Prague 00:30 (previous UTC day)' => [1797723000, 1797552000],
-    'empty' => [0, 0],
-    'null' => [null, 0],
+// OrisDeadlineToDb follows the external deadline policy of #72 (RegistrationDeadline):
+// exact timestamp when $g_external_is_exact_registration_deadline is set, legacy day cutoff otherwise.
+$deadlineInputs = [
+    'Prague 23:59:59' => 1797807599,
+    'UTC 23:59:59' => 1797811199,
+    'summer noon' => 1782900000,
+    'Prague 00:30 (previous UTC day)' => 1797723000,
+    'empty' => 0,
+    'null' => null,
 ];
+$deadlineCases = [];
+foreach ([true, false] as $exact) {
+    $GLOBALS['g_external_is_exact_registration_deadline'] = $exact;
+    foreach ($deadlineInputs as $name => $input) {
+        $expected = $exact ? (int)$input : RegistrationDeadline((int)$input);
+        $deadlineCases[($exact ? 'exact ' : 'legacy ') . $name] = [OrisDeadlineToDb($input), $expected];
+    }
+}
+$GLOBALS['g_external_is_exact_registration_deadline'] = true;
 foreach ($deadlineCases as $name => $case) {
-    if (OrisDeadlineToDb($case[0]) !== $case[1]) {
-        throw new RuntimeException('Failed: OrisDeadlineToDb ' . $name . ' got ' . var_export(OrisDeadlineToDb($case[0]), true));
+    if ($case[0] !== $case[1]) {
+        throw new RuntimeException('Failed: OrisDeadlineToDb ' . $name . ' got ' . var_export($case[0], true));
     }
 }
 echo count($deadlineCases) . " ORIS deadline cases passed\n";
 
-// Race dates compared by calendar day (#78): a server that ran in UTC stored UTC midnight,
+// Race dates (not deadlines) compared by calendar day (#78): a server that ran in UTC stored UTC midnight,
 // the app now computes Prague midnight for the same day -> no "date changed".
 date_default_timezone_set('UTC');
 $utcMidnight = mktime(0, 0, 0, 12, 20, 2026);          // 2026-12-20 00:00 UTC (old server)
@@ -58,7 +67,7 @@ date_default_timezone_set('Europe/Prague');
 $pragueMidnight = mktime(0, 0, 0, 12, 20, 2026);       // 2026-12-19 23:00 UTC (new bootstrap)
 $pragueSummer = mktime(0, 0, 0, 7, 1, 2026);
 $pragueNextDay = mktime(0, 0, 0, 12, 21, 2026);
-$stored = ['datum' => (string)$utcMidnight, 'datum2' => '0', 'prihlasky1' => (string)$utcSummer, 'nazev' => 'Závod'];
+$stored = ['datum' => (string)$utcMidnight, 'datum2' => '0', 'prihlasky1' => (string)$pragueSummer, 'nazev' => 'Závod'];
 $dayCases = [
     'offsets differ' => [$utcMidnight !== $pragueMidnight, true],
     'same day winter' => [MembersSameDay($utcMidnight, $pragueMidnight), true],
@@ -67,6 +76,7 @@ $dayCases = [
     'zero vs zero' => [MembersSameDay(0, '0'), true],
     'zero vs date' => [MembersSameDay(0, $pragueMidnight), false],
     'no change detected' => [getChangedUpdates($stored, ['datum' => $pragueMidnight, 'datum2' => 0, 'prihlasky1' => $pragueSummer, 'nazev' => 'Závod']), []],
+    'deadline time change detected' => [getChangedUpdates($stored, ['prihlasky1' => $pragueSummer + 3600]), ['prihlasky1' => $pragueSummer + 3600]],
     'real change detected' => [getChangedUpdates($stored, ['datum' => $pragueNextDay, 'datum2' => 0, 'prihlasky1' => $pragueSummer, 'nazev' => 'Jiný']), ['datum' => $pragueNextDay, 'nazev' => 'Jiný']],
 ];
 foreach ($dayCases as $name => $case) {

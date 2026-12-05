@@ -73,13 +73,17 @@ V kořenovém adresáři `members` spusť:
 
 ```bash
 docker compose -p members-autotest -f docker-compose.autotest.yml up -d --wait --build
+docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:php
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:no-oris
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:no-oris-key
+docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:no-race-services
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:bank-errors
 docker compose -p members-autotest -f docker-compose.autotest.yml exec web npm run test:e2e:oris-errors
 docker compose -p members-autotest -f docker-compose.autotest.yml down
 ```
+
+The PHP suite checks race deadlines and ORIS connector error handling without a database or external API. Run it locally from the repository root with `npm run test:php` or directly with `php tests/php/race-deadlines.php`. These tests are for development and CI only and must not be deployed to the productive web root.
 
 Přepínač `--wait` počká, až budou kontejnery označené jako `healthy`. V autotest stacku to znamená, že je připravená databáze, běží web a bank a ORIS mock odpovídají na health endpoint, takže testy můžeš spustit hned po startu bez další prodlevy.
 
@@ -132,6 +136,16 @@ Spuštění:
 ```bash
 docker compose up --build
 ```
+
+Při každém spuštění minimálního webového kontejneru se nastaví vlastník
+adresáře `www/logs` a jeho obsahu na `www-data`, aby do něj Apache mohl
+zapisovat. Protože jde o připojený adresář, změní se vlastnictví i na hostiteli.
+
+Minimální konfigurace při prvním vytvoření databázového úložiště importuje
+`docker/db_init/d235220_members.sql` do databáze `d235220_members`. Odpovídající
+verze schématu je uvedena v `docker/db_init/db_schema_version.txt` (660); tento
+soubor slouží jako informace a aplikace jej automaticky nenačítá. Existující
+úložiště `db_data/test` se při restartu ani přestavění znovu neimportuje.
 
 Přihlášení do aplikace:
 

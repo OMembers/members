@@ -115,6 +115,8 @@ $g_oris_entry_retry_interval = 30;  // seconds between retries after opening
 $g_oris_entry_retry_window = 600;   // seconds of retrying after opening, per run
 $g_oris_entry_run_budget = 290;     // max seconds of one run (cron every 5 min: a run ends before the next starts)
 
+$g_external_is_exact_registration_deadline = true;
+
 // Externi informacni system - podporovane hodnoty 'OrisCZConnector' a ''
 $g_external_is_connector = 'OrisCZConnector';
 // Identifikator oddilu v informacnim systemu
