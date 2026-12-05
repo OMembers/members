@@ -1,7 +1,7 @@
 <?
-// zmeny pro verzi 3.5.2.677 - typ clenstvi (radny clen / hostovani / treninkove clenstvi), issue #79
+// zmeny pro verzi 3.5.2.680 - typ clenstvi (radny clen / hostovani / treninkove clenstvi), issue #79
 
-$version_upd = '3.5.2.677';
+$version_upd = '3.5.2.680';
 
 //#############################################################################
 
