@@ -85,8 +85,9 @@ test.describe('Cron email default view', () => {
     for (const key of ['ozVy', 'rgVy']) {
       expect(text, `${key} should not be mentioned`).not.toContain(state.names[key]);
     }
-    // the flagged race shows up in the deadline and change sections alike
-    expect(digest.text.split(state.names.ozJm).length - 1).toBeGreaterThanOrEqual(2);
+    // the flagged race shows up in the deadline and change sections alike; a cron run of a parallel
+    // spec may reset modify_flag first and send the change section in its own digest, so count all mails
+    expect(text.split(state.names.ozJm).length - 1).toBeGreaterThanOrEqual(2);
   });
 
   test('entered hidden race still emailed', async ({ request }) => {

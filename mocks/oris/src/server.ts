@@ -1242,6 +1242,7 @@ async function writeEventClasses(eventId: string, classes: JsonObject[], proxyOn
       `
         INSERT INTO mock_event_classes (event_id, class_id, name, fee, proxy_only, deleted)
         VALUES (?, ?, ?, ?, ?, 0)
+        ON DUPLICATE KEY UPDATE name = VALUES(name), fee = VALUES(fee), proxy_only = VALUES(proxy_only), deleted = 0
       `,
       [eventId, classId, nullableString(cls, 'Name', 'name'), nullableNumber(cls, 'Fee', 'fee'), proxyOnly ? 1 : 0],
     );
@@ -1281,6 +1282,7 @@ async function replaceEventClasses(eventId: string, classes: JsonObject[], proxy
       `
         INSERT INTO mock_event_classes (event_id, class_id, name, fee, proxy_only, deleted)
         VALUES (?, ?, ?, ?, ?, 1)
+        ON DUPLICATE KEY UPDATE name = VALUES(name), fee = VALUES(fee), proxy_only = VALUES(proxy_only), deleted = 1
       `,
       [eventId, classId, nullableString(cls, 'Name', 'name'), nullableNumber(cls, 'Fee', 'fee'), proxyOnly ? 1 : 0],
     );

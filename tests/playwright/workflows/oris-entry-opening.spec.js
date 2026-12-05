@@ -209,11 +209,9 @@ test.describe('ORIS entries sent when entries open', () => {
     expect(log).not.toMatch(/ method=createEntry /);
   });
 
-  test('entry_start in Czech local time opens at the right absolute moment (containers and MySQL in UTC)', async ({ request }) => {
-    // The environment really is UTC while the app timezone is not: a UTC reading would be off by hours.
-    const [[clock]] = await db.execute('SELECT TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()) AS mysqlOffset');
-    expect(Number(clock.mysqlOffset)).toBe(0);
-    // PHP itself defaults to UTC here (Playwright runs in the web container); only the app sets Prague.
+  test('entry_start in Czech local time opens at the right absolute moment (PHP container in UTC)', async ({ request }) => {
+    // PHP itself defaults to UTC here (Playwright runs in the web container); only the app sets Prague,
+    // so a UTC reading would be off by hours. (The autotest DB runs in Europe/Prague since #72.)
     expect(execSync('php -r "echo date_default_timezone_get();"').toString().trim()).toBe('UTC');
     expect(APP_TIMEZONE).toBe('Europe/Prague');
     const race = await createRace(request, 'soon', 5);
