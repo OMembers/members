@@ -41,6 +41,17 @@ $ubytovani = (IsSet($ubytovani)) ? 1 : 0;
 
 db_Connect();
 
+// small manager may enter only themself and their own members (same rule as the form in race_regs_1.php)
+if (!IsLoggedRegistrator() && !IsLoggedManager() && $user_id != (int)$usr->user_id)
+{
+	$vysledek_own = query_db('SELECT id FROM '.TBL_USER.' WHERE id='.$user_id.' AND chief_id='.(int)$usr->user_id.' LIMIT 1');
+	if ($vysledek_own == FALSE || mysqli_num_rows($vysledek_own) != 1)
+	{
+		header("location: ".$g_baseadr."error.php?code=21");
+		exit;
+	}
+}
+
 $vysledek=query_db('SELECT * FROM '.TBL_ZAVXUS.' WHERE id_zavod='.$id.' and id_user='.$user_id);
 if ($vysledek != FALSE && mysqli_num_rows ($vysledek) == 1)
 	$zaznam=mysqli_fetch_array($vysledek);
