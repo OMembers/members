@@ -312,6 +312,9 @@ function RIT_SH(divId1, divId2)
 		case 2: 
 			$transport = 'Ano - automaticky';
 			break;
+		case 4:
+			$transport = 'Auta';
+			break;
 		case 3: 
 			$transport = 'Sdílená';
 			break;

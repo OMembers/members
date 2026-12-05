@@ -135,6 +135,12 @@ if ($zaznam_u['entry_locked'] != 0)
 	{
 		echo('<BR><BR>Vybraná kategorie:&nbsp;'.$zaznam_rg['kat']);
 		echo "<BR>";
+		if ($zaznam_z["transport"]==4 && $g_enable_race_transport)
+		{
+			echo "<BR>";
+			echo 'Doprava: <A HREF="javascript:open_win(\'./race_cars.php?id_zav='.$id_zav.'\',\'\')">zapiš se do auta</A>';
+			echo "<BR>";
+		}
 		if (($zaznam_z["transport"]==1||$zaznam_z["transport"]==3) && $g_enable_race_transport)
 		{
 			echo "<BR>";
@@ -211,6 +217,10 @@ if ($g_enable_race_transport && !empty($zaznam_z['transport']))
 	{
 		echo '<label for="transport">Ve sdílené dopravě</label>&nbsp;';
 		RenderSharedTransportInput( "sedadel", $zaznam_rg["transport"], $zaznam_rg["sedadel"] );
+	}
+	else if ($zaznam_z["transport"]==4)
+	{
+		echo 'Doprava: <A HREF="javascript:open_win(\'./race_cars.php?id_zav='.$id_zav.'\',\'\')">zapiš se do auta</A>';
 	}
 	echo("<BR>\n");
 	echo '</fieldset>';

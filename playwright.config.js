@@ -46,13 +46,23 @@ module.exports = defineConfig({
       testMatch: '**/member-ensure.setup.js',
     },
     {
+      // fin-settings.spec.js changes the global km rate (fin_km_rate); it runs before chromium
+      // so it never overlaps with race-cars-flow.spec.js, which snapshots that rate.
+      name: 'fin-settings',
+      testMatch: '**/fin-settings.spec.js',
+      use: {
+        ...devices['Desktop Chrome'],
+      },
+    },
+    {
       name: 'chromium',
       ...(noRaceServicesSuite ? { testMatch: '**/no-race-services.spec.js' } : {}),
       testIgnore: [
         ...testIgnore,
         '**/member-ensure.setup.js',
+        '**/fin-settings.spec.js',
       ],
-      dependencies: ['member-ensure-setup'],
+      dependencies: ['member-ensure-setup', 'fin-settings'],
       use: {
         ...devices['Desktop Chrome'],
       },
