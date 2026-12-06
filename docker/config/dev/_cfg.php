@@ -124,4 +124,6 @@ $g_cfg_date_path = '/tmp/members_cfg_date.php';
 if (file_exists($g_cfg_date_path)) {
     require_once($g_cfg_date_path);
 }
+// Push notification defaults feature flag
+$g_push_defaults_enabled = false;
 ?>
