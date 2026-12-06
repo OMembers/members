@@ -5,6 +5,7 @@ $notify_type = $_REQUEST['notify_type'] ?? null;
 $racetype = $_REQUEST['racetype'] ?? null;
 $zebricek = $_REQUEST['zebricek'] ?? null;
 $typ0 = $_REQUEST['typ0'] ?? null;
+$typ0_present = isset($_REQUEST['typ0_present']);
 $daysbefore = $_REQUEST['daysbefore'] ?? null;
 $ch_data = $_REQUEST['ch_data'] ?? null;
 $active_tf = $_REQUEST['active_tf'] ?? null;
@@ -45,6 +46,9 @@ if (is_array($typ0))
 			$typ0_mask |= $g_racetype0_flag[$letter];
 	}
 }
+// old open form without typ0 fields: keep stored value on update, all types on insert
+if (!$typ0_present)
+	$typ0_mask = MAILINFO_TYP0_ALL;
 $typ0_mask = (int)$typ0_mask;
 $daysbefore = (int) $daysbefore;
 $daysbefore = ($daysbefore > $g_mailinfo_maximal_daysbefore) ? $g_mailinfo_maximal_daysbefore : (($daysbefore < $g_mailinfo_minimal_daysbefore) ? $g_mailinfo_minimal_daysbefore : $daysbefore);
@@ -74,7 +78,7 @@ else
 	if ($zaznam != NULL)
 	{	// update
 		$dbid = $zaznam['id'];
-		$result=query_db("UPDATE ".TBL_MAILINFO." SET email='$email', daysbefore='$daysbefore', type='$racetype2', sub_type='$zebricek2', active_tf='$active_tf', active_ch='$active_ch', active_rg='$active_rg', ch_data='$ch_data2', active_fin='$active_fin', active_finf='$active_finf', fin_type='$fin_type2', fin_limit='$fin_limit', active_news='$active_news', notify_type='$notify_type2', typ0='$typ0_mask' WHERE id='$dbid'")
+		$result=query_db("UPDATE ".TBL_MAILINFO." SET email='$email', daysbefore='$daysbefore', type='$racetype2', sub_type='$zebricek2', active_tf='$active_tf', active_ch='$active_ch', active_rg='$active_rg', ch_data='$ch_data2', active_fin='$active_fin', active_finf='$active_finf', fin_type='$fin_type2', fin_limit='$fin_limit', active_news='$active_news', notify_type='$notify_type2'".($typ0_present ? ", typ0='$typ0_mask'" : "")." WHERE id='$dbid'")
 			or die("Chyba při provádění dotazu do databáze. (update)");
 		if ($result == FALSE)
 			die ("Nepodařilo se změnit údaje o upozorňování.");

@@ -134,3 +134,29 @@ test('admin overview shows the event types of a subscription', async ({ page }) 
   await expect(page.getByText('Typ akce', { exact: true })).toBeVisible();
   await expect(page.locator('tr:not(:has(tr))').filter({ hasText: email })).toContainText('Trénink, Soustředění');
 });
+
+// A form opened before the event types release has no typ0 fields; saving it must not reset the stored types.
+test('saving an old open form without typ0 keeps the stored event types', async ({ page }) => {
+  const { email } = fixture({ action: 'seed', tag, mailinfo: { active_tf: 1, typ0: TYP0_T_S, type: 63, notify_type: 1 } });
+  await loginAs(page, 'member');
+  const userId = fixture({ action: 'read', tag }).id_user;
+  const response = await page.request.post(`./us_mailinfo_exc.php?id=${userId}`, {
+    form: { email, daysbefore: '5', notify_type: '1', active_tf: '1' },
+  });
+  expect(response.ok()).toBe(true);
+  const row = fixture({ action: 'read', tag });
+  expect(row.typ0).toBe(String(TYP0_T_S));
+  expect(row.daysbefore).toBe('5');
+});
+
+test('old open form without typ0 creates a new row with all event types', async ({ page }) => {
+  fixture({ action: 'clear', tag });
+  await loginAs(page, 'member');
+  const userId = fixture({ action: 'seed', tag, mailinfo: {} }) && fixture({ action: 'read', tag }).id_user;
+  fixture({ action: 'clear', tag });
+  const response = await page.request.post(`./us_mailinfo_exc.php?id=${userId}`, {
+    form: { email: `pwmi${tag}@example.test`, daysbefore: '3', notify_type: '1', active_tf: '1' },
+  });
+  expect(response.ok()).toBe(true);
+  expect(fixture({ action: 'read', tag }).typ0).toBe(String(TYP0_ALL));
+});

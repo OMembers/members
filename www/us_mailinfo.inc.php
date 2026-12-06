@@ -89,6 +89,7 @@ if ($zaznam == FALSE)
 ?>
 
 <FORM METHOD=POST ACTION="./us_mailinfo_exc.php?id=<?echo $usr->user_id;?>">
+<INPUT TYPE="hidden" NAME="typ0_present" VALUE="1">
 <TABLE width="90%">
 <TR>
 	<TD colspan="3"><br><hr></TD>
