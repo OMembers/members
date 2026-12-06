@@ -13,6 +13,10 @@ $cleanup = function () use ($db_conn, $prefix, $email) {
     $db_conn->query("DELETE FROM ".TBL_RACE." WHERE nazev LIKE '".$prefix." %'");
     $db_conn->query("DELETE FROM ".TBL_MAILINFO." WHERE email='".$email."'");
 };
+$memberId = (int)$db_conn->query("SELECT id_users FROM ".TBL_ACCOUNT." WHERE login='tnov_5'")->fetch_assoc()['id_users'];
+// read: current mailinfo row of the test member (form tests); clear: remove it so the form shows defaults
+if ($input['action'] === 'read') { echo json_encode($db_conn->query("SELECT * FROM ".TBL_MAILINFO." WHERE id_user=".$memberId)->fetch_assoc()); exit; }
+if ($input['action'] === 'clear') { $db_conn->query("DELETE FROM ".TBL_MAILINFO." WHERE id_user=".$memberId); echo json_encode(['ok'=>true]); exit; }
 $cleanup();
 if ($input['action'] === 'cleanup') { echo json_encode(['ok'=>true]); exit; }
 
