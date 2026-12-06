@@ -1111,7 +1111,10 @@ CREATE TABLE `tst_xmailinfo` (
   `active_finf` tinyint(1) UNSIGNED NOT NULL,
   `fin_type` int(11) UNSIGNED NOT NULL,
   `fin_limit` smallint(5) NOT NULL,
-  `active_news` tinyint(1) UNSIGNED NOT NULL DEFAULT 0
+  `active_news` tinyint(1) UNSIGNED NOT NULL DEFAULT 0,
+  `notify_type` tinyint(1) UNSIGNED NOT NULL DEFAULT 1,
+  `typ0` int(10) UNSIGNED NOT NULL DEFAULT 63,
+  `push_defaults` tinyint(1) UNSIGNED NOT NULL DEFAULT 0
 ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci;
 
 --

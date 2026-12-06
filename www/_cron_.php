@@ -41,6 +41,7 @@ require_once (dirname(__FILE__) .'/common_fin.inc.php');
 require_once (dirname(__FILE__) .'/common_rg_race.inc.php');
 require_once (dirname(__FILE__) .'/version.inc.php');
 require_once (dirname(__FILE__) .'/payment.inc.php');
+require_once (dirname(__FILE__) .'/lib/mailinfo_filter.php');
 
 define ('EMAIL_ENDL',"\n");
 define ('DIV_LINE','-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-');
@@ -263,6 +264,9 @@ if (mysqli_num_rows($vysledek_m) > 0)
 	while ($zaznam_m=mysqli_fetch_array($vysledek_m))
 	{
 		$cnt_tested++;
+		// e-mail goes out only to rows with the e-mail channel enabled (bit 1; bit 2 = push)
+		if (((int)$zaznam_m['notify_type'] & 1) == 0)
+			continue;
 /*
 		echo('Email - '.$zaznam_m['email'].'<br>');
 //		print_r($zaznam_m);
@@ -317,7 +321,9 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				$match_type = MatchRaceType($races[$ii]['typ'], $zaznam_m['type']);
 				$match_sub_type = MatchRaceSubType($races[$ii]['zebricek'], $zaznam_m['sub_type']);
 				
-				if ($new_reg[0] != 0 && $match_type && $match_sub_type)
+				$match_type0 = MatchRaceType0($races[$ii]['typ0'], (int)($zaznam_m['typ0'] ?? MAILINFO_TYP0_ALL));
+				
+				if ($new_reg[0] != 0 && $match_type && $match_sub_type && $match_type0)
 				{
 					$diff = _DateDiffInDays($new_reg[0],$curr_date);
 //					echo('za dni: '.$diff.'<br>');
@@ -351,7 +357,7 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				$lines = array();
 				for($ii = 0; $ii < sizeof($races); $ii++)
 				{
-					if (($races[$ii]['modify_flag'] & $g_racetype[0]['id']) != 0) 
+					if (($races[$ii]['modify_flag'] & $g_racetype[0]['id']) != 0 && MatchRaceType0($races[$ii]['typ0'], (int)($zaznam_m['typ0'] ?? MAILINFO_TYP0_ALL))) 
 					{
 						$active = $send_email = true;
 //						echo('* Zavod - '.$races[$ii]['nazev'].' - doslo ke zmene - ('.$races[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races[$ii]['modify_flag']).'<br>');
@@ -374,7 +380,7 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				$lines = array();
 				for($ii = 0; $ii < sizeof($races); $ii++)
 				{
-					if (($races[$ii]['modify_flag'] & $g_racetype[1]['id']) != 0)
+					if (($races[$ii]['modify_flag'] & $g_racetype[1]['id']) != 0 && MatchRaceType0($races[$ii]['typ0'], (int)($zaznam_m['typ0'] ?? MAILINFO_TYP0_ALL)))
 					{
 						$active = $send_email = true;
 //						echo('* Zavod - '.$races[$ii]['nazev'].' - doslo ke zmene - ('.$races[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races[$ii]['modify_flag']).'<br>');
@@ -397,7 +403,7 @@ if (mysqli_num_rows($vysledek_m) > 0)
 				$lines = array();
 				for($ii = 0; $ii < sizeof($races); $ii++)
 				{
-					if (($races[$ii]['modify_flag'] & $g_racetype[2]['id']) != 0)
+					if (($races[$ii]['modify_flag'] & $g_racetype[2]['id']) != 0 && MatchRaceType0($races[$ii]['typ0'], (int)($zaznam_m['typ0'] ?? MAILINFO_TYP0_ALL)))
 					{
 						$active = $send_email = true;
 //						echo('* Zavod - '.$races[$ii]['nazev'].' - doslo ke zmene - ('.$races[$ii]['modify_flag'].') - '.GetModifyFlagDesc($races[$ii]['modify_flag']).'<br>');
