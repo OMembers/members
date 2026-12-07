@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
-const { loginAs, postFormInSession, readFormState } = require('../helpers/browser');
-const { ensureClubMember } = require('../helpers/app-actions');
+const { DEFAULT_PASSWORD, login } = require('../components/login');
+const { ensureHtmlSubmission, loginAs, postFormInSession, readFormState } = require('../helpers/browser');
+const { ensureClubMember, ensureMemberLogin } = require('../helpers/app-actions');
 const {
   clearOrisApiLog,
   createOrisMockRace,
@@ -21,16 +22,16 @@ const MEMBERS = [
   { reg: '9741', surname: 'Nezmeneny', name: 'Norbert', orisUserId: '719741', clubUserId: '619741', kateg: 'H21' },
   { reg: '9742', surname: 'Zmeneny', name: 'Zdenek', orisUserId: '719742', clubUserId: '619742', kateg: 'H21' },
 ];
+const SELF_ENTRY_LOGIN = 'oris_9741';
 
-// The ORIS mock log is global (other workers may hit it), so only entry mutations
-// naming our members are counted.
-function entryMutations(log, clubUserIds) {
+// The ORIS mock log is global, so scope mutations to our members or the entry being edited.
+function entryMutations(log, clubUserIds, entryId) {
   return log.split('\n').filter(Boolean).filter((line) => {
     if (!/ method=(createEntry|updateEntry|deleteEntry) /.test(line)) {
       return false;
     }
     const params = new URLSearchParams(line.split(' params=')[1] || '');
-    return clubUserIds.includes(params.get('clubuser'));
+    return clubUserIds.includes(params.get('clubuser')) || params.get('entryid') === entryId;
   });
 }
 
@@ -64,19 +65,27 @@ test.describe('ORIS sync of unchanged entries', () => {
   test('members are registered and synced to ORIS', async ({ page, request }) => {
     await loginAs(page, 'clubAdmin');
     for (const member of MEMBERS) {
-      await ensureClubMember(page, {
+      const localMember = await ensureClubMember(page, {
         reg: member.reg,
         surname: member.surname,
         name: member.name,
         updateExisting: true,
       });
+      if (member === MEMBERS[0]) {
+        await ensureMemberLogin(page, localMember.userId, {
+          login: SELF_ENTRY_LOGIN,
+          password: DEFAULT_PASSWORD,
+        });
+      }
     }
 
     await page.context().clearCookies();
 
     await loginAs(page, 'registrar');
     state.race = await ensureOrisRace(page, state.orisId);
-    await ensureRaceParticipants(page, state.race.id, MEMBERS.map((m) => ({ [m.reg]: { kateg: m.kateg } })));
+    state.participants = await ensureRaceParticipants(
+      page, state.race.id, MEMBERS.map((m) => ({ [m.reg]: { kateg: m.kateg } })),
+    );
 
     const entries = await getOrisApiEventEntries(request, state.orisId);
     for (const member of MEMBERS) {
@@ -164,4 +173,71 @@ test.describe('ORIS sync of unchanged entries', () => {
     expect(mutations[0]).toContain('method=updateEntry');
     expect(mutations[0]).toContain(`clubuser=${MEMBERS[1].clubUserId}`);
   });
+
+  for (const { role, member, endpoint, categoryField } of [
+    { role: 'registrar', member: MEMBERS[1], endpoint: 'race_regs_1', categoryField: 'kateg' },
+    { role: 'member', member: MEMBERS[0], endpoint: 'us_race_regon', categoryField: 'kat' },
+  ]) {
+    test(`${role} syncs an individual entry only when ORIS-visible data changes`, async ({ page, request }) => {
+      const registrar = role === 'registrar';
+      const { userId } = state.participants[member.reg];
+      const formPath = registrar
+        ? `./race_regs_1.php?gr_id=400&id=${state.race.id}&show_ed=1`
+        : `./us_race_regon.php?id_zav=${state.race.id}&id_us=${userId}`;
+      const categoryBefore = registrar ? 'H35' : member.kateg;
+      const categoryAfter = registrar ? member.kateg : 'H35';
+      const internalNote = `Individual edit ${state.run.runId}`;
+      const getEntry = async () => {
+        const entries = await getOrisApiEventEntries(request, state.orisId);
+        const matches = entries.filter((entry) => entry.RegNo === `ZBM${member.reg}`);
+        expect(matches).toHaveLength(1);
+        return matches[0];
+      };
+      const originalEntry = await getEntry();
+      expect(originalEntry.ClassDesc).toBe(categoryBefore);
+
+      const readEntryForm = async () => {
+        await page.goto(formPath);
+        if (registrar) {
+          await page.locator('select[name="user_id"]').selectOption(userId);
+        }
+        return readFormState(page, 'form[name="form1"]');
+      };
+
+      await (registrar ? loginAs(page, role) : login(page, SELF_ENTRY_LOGIN));
+      const form = await readEntryForm();
+      expect(form.fields[categoryField]).toBe(categoryBefore);
+      expect(new URL(form.action, page.url()).pathname.split('/').pop()).toBe(`${endpoint}_exc.php`);
+
+      const readMutations = async () => entryMutations(
+        await getOrisApiLog(request), [member.clubUserId], String(originalEntry.ID),
+      );
+      const previousMutations = new Set(await readMutations());
+      const newMutations = async () => (await readMutations()).filter((line) => !previousMutations.has(line));
+
+      await test.step('unchanged save skips ORIS', async () => {
+        ensureHtmlSubmission(await postFormInSession(page, form.action, form.fields), 'Save unchanged entry');
+        expect(await getEntry()).toMatchObject({ ID: originalEntry.ID, ClassDesc: categoryBefore });
+        expect(await newMutations()).toEqual([]);
+      });
+
+      await test.step('internal note saves locally and skips ORIS', async () => {
+        ensureHtmlSubmission(await postFormInSession(page, form.action, {
+          ...form.fields, pozn2: internalNote,
+        }), 'Save internal note');
+        expect((await readEntryForm()).fields.pozn2).toBe(internalNote);
+        expect(await getEntry()).toMatchObject({ ID: originalEntry.ID, ClassDesc: categoryBefore });
+        expect(await newMutations()).toEqual([]);
+      });
+
+      await test.step('category change updates the existing ORIS entry once', async () => {
+        ensureHtmlSubmission(await postFormInSession(page, form.action, {
+          ...form.fields, pozn2: internalNote, [categoryField]: categoryAfter,
+        }), 'Save changed category');
+        expect((await readEntryForm()).fields[categoryField]).toBe(categoryAfter);
+        expect(await getEntry()).toMatchObject({ ID: originalEntry.ID, ClassDesc: categoryAfter });
+        await expect.poll(newMutations).toEqual([expect.stringContaining('method=updateEntry')]);
+      });
+    });
+  }
 });

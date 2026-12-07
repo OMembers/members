@@ -190,6 +190,7 @@ test.describe('Balance Change Workflow', () => {
 
   test('small manager can transfer money between managed members', async ({ browser }) => {
     const run = createWorkflowRun('small-manager-transfer');
+    const financePath = './index.php?id=600&subid=10';
     const notes = {
       transfer: `pw-small-manager-transfer-${run.runId}`,
     };
@@ -200,7 +201,7 @@ test.describe('Balance Change Workflow', () => {
     try {
       await loginAs(smallManagerPage, 'smallManager');
 
-      const beforeBalances = await getFinanceBalancesByReg(smallManagerPage, ['8357', '9952'], './index.php?id=600&subid=10');
+      const beforeBalances = await getFinanceBalancesByReg(smallManagerPage, ['8357', '9952'], financePath);
 
       const sourceEntry = beforeBalances['8357'];
       const targetEntry = beforeBalances['9952'];
@@ -216,10 +217,36 @@ test.describe('Balance Change Workflow', () => {
       const sourceFinalBalance = await getFinalMemberBalance(smallManagerPage, sourceEntry.overviewPath);
       expect(sourceFinalBalance).toBe(sourceEntry.amount - 100);
 
-      const afterBalances = await getFinanceBalancesByReg(smallManagerPage, ['8357', '9952'], './index.php?id=600&subid=10');
+      const afterBalances = await getFinanceBalancesByReg(smallManagerPage, ['8357', '9952', '9111'], financePath);
 
       expect(afterBalances['8357'].amount).toBe(sourceEntry.amount - 100);
       expect(afterBalances['9952'].amount).toBe(targetEntry.amount + 100);
+
+      // Transfer 750 Kč from 9111 to 9952 and verify the credit in the recipient's finance history.
+      const amount = 750;
+      const note = `pw-small-manager-transfer-9111-${run.runId}`;
+      const source = afterBalances['9111'];
+      expect(source.amount).toBeGreaterThanOrEqual(amount);
+      expect(source.overviewPath).toContain('./user_finance_view.php?user_id=');
+
+      await submitFinanceTransferByReg(smallManagerPage, '9952', {
+        path: source.overviewPath,
+        amount,
+        note,
+      });
+
+      const finalBalances = await getFinanceBalancesByReg(smallManagerPage, ['9111', '9952'], financePath);
+      expect(finalBalances['9111'].amount).toBe(source.amount - amount);
+      expect(finalBalances['9952'].amount).toBe(afterBalances['9952'].amount + amount);
+
+      const recipientOverview = finalBalances['9952'].overviewPath;
+      expect(recipientOverview).toContain('./user_finance_view.php?user_id=');
+      await smallManagerPage.goto(recipientOverview);
+      const transaction = smallManagerPage.locator('tr[data-group]').filter({
+        has: smallManagerPage.locator('td').filter({ hasText: note }),
+      });
+      await expect(transaction).toHaveCount(1);
+      await expect(transaction.locator('td').nth(3)).toHaveText(String(amount));
     } finally {
       await smallManagerContext.close();
     }
