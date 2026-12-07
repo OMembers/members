@@ -70,6 +70,9 @@ if ($kat != '')
 
 	if (!$entry_lock)
 	{
+		// nezescapovane hodnoty pro porovnani se stavajici prihlaskou (zmena pro ORIS)
+		$kat_raw = $kat;
+		$pozn_raw = $pozn;
 		$kat=correct_sql_string($kat);
 		$pozn=correct_sql_string($pozn);
 		$pozn2=correct_sql_string($pozn2);
@@ -112,8 +115,12 @@ if ($kat != '')
 			else
 			{	// update
 				$previous_state = $entryRecord;
-				$sync_status_update = ($has_ext_id && $entryRecord['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
-				$sync_action = ($has_ext_id && $entryRecord['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
+				// do ORISu jen pri zmene poli, ktera ORIS dostava
+				$oris_needs_sync = $has_ext_id && OrisEntryNeedsSync($entryRecord, [
+					'kat' => $kat_raw, 'pozn' => $pozn_raw, 'etapy' => OrisEtapyFromSql($etapy_sql),
+				]);
+				$sync_status_update = ($oris_needs_sync && $entryRecord['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
+				$sync_action = !$oris_needs_sync ? '' : ($entryRecord['sync_status'] === 'PENDING_CREATE' ? 'create' : 'update');
 				$inserted_or_updated_id = (int)$entryRecord['id'];
 				query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql".$sync_status_update." WHERE id=$inserted_or_updated_id");
 			}

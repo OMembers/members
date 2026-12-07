@@ -75,7 +75,7 @@ test.describe('Local Camp Stages Workflow', () => {
     await popup.locator('input[name="kat"]').fill('H35');
     await saveRegistrationAndExpectClose(popup);
 
-    await page.reload();
+    // The popup refreshes the race list before closing.
     await expect(raceListRow(page, state.campName).getByRole('link', { name: 'H35' })).toBeVisible();
   });
 
@@ -106,7 +106,6 @@ test.describe('Local Camp Stages Workflow', () => {
     const popup = await popupPromise;
     await expect.poll(() => popup.isClosed()).toBe(true);
 
-    await page.reload();
     await expect(raceListRow(page, state.campName).getByRole('link', { name: 'Přihl.' })).toBeVisible();
   });
 });
