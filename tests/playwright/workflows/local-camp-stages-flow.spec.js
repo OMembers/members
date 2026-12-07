@@ -46,9 +46,9 @@ test.describe('Local Camp Stages Workflow', () => {
     state.campName = `PW local camp ${state.run.runId}`;
   });
 
-  test('registrar creates a local three-day camp', async ({ page }) => {
+  async function createLocalCamp(page) {
     await loginAs(page, 'registrar');
-    state.camp = await createRace(page, {
+    return createRace(page, {
       name: state.campName,
       eventType: 'S',
       date: formatCzDate(state.firstDate),
@@ -57,11 +57,23 @@ test.describe('Local Camp Stages Workflow', () => {
       categories: 'H35',
       entryDate1: formatCzDate(addUtcDays(new Date(), 10)),
     });
+  }
 
+  test('registrar creates a local three-day camp', async ({ page }) => {
+    state.camp = await createLocalCamp(page);
     expect(state.camp.id).toBeTruthy();
   });
 
-  test('member registers for the camp without stage selection', async ({ page }) => {
+  test('member registers for the camp without stage selection', async ({ browser, page }) => {
+    if (!state.camp) {
+      const registrarContext = await browser.newContext();
+      try {
+        state.camp = await createLocalCamp(await registrarContext.newPage());
+      } finally {
+        await registrarContext.close();
+      }
+    }
+
     await loginAs(page, 'member');
     await page.goto('./index.php?id=200&subid=2');
 
