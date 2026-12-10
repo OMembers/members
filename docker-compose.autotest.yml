@@ -55,11 +55,12 @@ services:
       MARIADB_USER: appuser
       MARIADB_PASSWORD: apppass
     healthcheck:
-      test: ["CMD-SHELL", "mariadb -uroot -p\"$${MARIADB_ROOT_PASSWORD}\" -e \"SELECT 1 FROM members_test.tst_accounts LIMIT 1\" >/dev/null 2>&1"]
+      # The temporary import server only listens on a Unix socket.
+      test: ["CMD-SHELL", "mariadb --protocol=tcp -h127.0.0.1 -uroot -p\"$${MARIADB_ROOT_PASSWORD}\" -e \"SELECT 1 FROM members_test.tst_accounts LIMIT 1\" >/dev/null 2>&1"]
       interval: 2s
       timeout: 5s
       retries: 30
-      start_period: 10s
+      start_period: 2m
     volumes:
       # initial database content
       - ./docker/db_init/d235220_members_latest.sql:/docker-entrypoint-initdb.d/d235220_members.sql
