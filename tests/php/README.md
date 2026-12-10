@@ -12,3 +12,11 @@ The check uses `require_once` to load the dependency-free runtime helper from
 `www/lib/oris_entry_lookup.php` without bootstrapping the legacy application. It verifies confirmed presence and absence, lookup
 failures, associative entry lists, and malformed responses that must preserve
 the local registration.
+
+```sh
+php tests/php/mailinfo-filter.php
+```
+
+Checks the notification race-type (typ0) bit mask helpers in
+`www/lib/mailinfo_filter.php` (`RaceType0Bit`, `MatchRaceType0`,
+`PushDefaultsEnabled`) together with the flags from `www/cfg/race_enums.php`.

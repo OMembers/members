@@ -37,6 +37,9 @@ $g_racetype0 = [
 ];
 $g_racetype0_idx = array_keys($g_racetype0);
 $g_racetype0_cnt = count($g_racetype0_idx);
+// Bitova maska typu akce pro notifikace (mailinfo.typ0)
+$g_racetype0_flag = ['Z' => 1, 'T' => 2, 'S' => 4, 'V' => 8, 'N' => 16, 'J' => 32];
+define('MAILINFO_TYP0_ALL', 63);
 
 // Typy plateb
 $g_payement_type = [

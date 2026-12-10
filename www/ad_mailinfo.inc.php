@@ -1,6 +1,7 @@
 <?php /* adminova stranka - editace clenu oddilu */
 if (!defined("__HIDE_TEST__")) exit; /* zamezeni samostatneho vykonani */ ?>
 <?
+require_once ('common_race.inc.php');
 DrawPageSubTitle('Email info / přehled');
 ?>
 <CENTER>
@@ -24,6 +25,7 @@ $data_tbl->set_header_col($col++,'id',ALIGN_CENTER,40);
 $data_tbl->set_header_col($col++,'jmeno',ALIGN_LEFT,140);
 $data_tbl->set_header_col($col++,'hidden',ALIGN_CENTER,80);
 $data_tbl->set_header_col($col++,'settings',ALIGN_CENTER,100);
+$data_tbl->set_header_col($col++,'Typ akce',ALIGN_LEFT,160);
 $data_tbl->set_header_col($col++,'editace',ALIGN_CENTER,160);
 
 echo $data_tbl->get_css()."\n";
@@ -61,6 +63,13 @@ while ($zaznam=mysqli_fetch_array($vysl))
 	}
 	$email_info .= '</code>';
 	$row[] = $email_info;
+	$typ0_names = array();
+	foreach ($g_racetype0_flag as $letter => $flag)
+	{
+		if ((int)$zaznam['typ0'] & $flag)
+			$typ0_names[] = $g_racetype0[$letter];
+	}
+	$row[] = ((int)$zaznam['typ0'] == MAILINFO_TYP0_ALL) ? 'vše' : (count($typ0_names) ? implode(', ', $typ0_names) : '-');
 	$row[] = ($err) ? '<A HREF="./ad_mailinfo_del_exc.php?id='.$zaznam['id'].'" onclick="return confirm_delete(\''.$zaznam['email'].'\')" class="Erase">Smazat</A></span>' : '-';
 	
 	echo $data_tbl->get_new_row_arr($row)."\n";

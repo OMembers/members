@@ -34,6 +34,21 @@ function checkAllVisibilities()
 ?>
 }
 
+// obe sady checkboxu typu akce (upozorneni a zmeny) jsou ulozeny do jednoho pole typ0, drzime je synchronni
+function syncTyp0(from, to)
+{
+	var src = document.getElementById(from).getElementsByTagName('input');
+	var dst = document.getElementById(to).getElementsByTagName('input');
+	for (var i = 0; i < src.length && i < dst.length; i++)
+		dst[i].checked = src[i].checked;
+}
+
+function setTyp0(container, flag)
+{
+	checkAll(container, flag);
+	syncTyp0(container, container == 'race_type0' ? 'race_type0_ch' : 'race_type0');
+}
+
 </script>
 <?
 DrawPageTitle('Upozorňování o termínech na email');
@@ -57,7 +72,8 @@ if ($zaznam == FALSE)
 	else
 		$zaznam['email'] = $zaznam2['email'];
 	$zaznam['daysbefore'] = 3;
-	$zaznam['type'] = 0;
+	$zaznam['type'] = 31;	// vsechny sporty
+	$zaznam['typ0'] = MAILINFO_TYP0_ALL;	// vsechny typy akci
 	$zaznam['sub_type'] = 0;
 	$zaznam['active_tf'] = 0;
 	$zaznam['active_ch'] = 0;
@@ -73,6 +89,7 @@ if ($zaznam == FALSE)
 ?>
 
 <FORM METHOD=POST ACTION="./us_mailinfo_exc.php?id=<?echo $usr->user_id;?>">
+<INPUT TYPE="hidden" NAME="typ0_present" VALUE="1">
 <TABLE width="90%">
 <TR>
 	<TD colspan="3"><br><hr></TD>
@@ -151,6 +168,23 @@ if ($zaznam == FALSE)
 	</span><a href="" onclick="checkAll('zebricek',true); return false;">Vše</a> / <a href="" onclick="checkAll('zebricek',false); return false;">Nic</a>
 	</TD>
 </TR>
+<TR name="daysbefore_hide" id="daysbefore_hide">
+	<TD width="40%" align="right" valign="top">Typ akce</TD>
+	<TD width="5"></TD>
+	<TD><span id="race_type0">
+<?
+	foreach ($g_racetype0_idx as $ii => $letter)
+	{
+		echo('<input type="checkbox" name="typ0['.$ii.']" value="1" id="t0id_'.$ii.'" onclick="syncTyp0(\'race_type0\',\'race_type0_ch\')"');
+		if(((int)$zaznam['typ0'] & $g_racetype0_flag[$letter]) != 0)
+			echo(' checked');
+		echo('><label for="t0id_'.$ii.'">'.$g_racetype0[$letter].'</label>');
+		echo('<br>');
+	}
+?>
+	</span><a href="" onclick="setTyp0('race_type0',true); return false;">Vše</a> / <a href="" onclick="setTyp0('race_type0',false); return false;">Nic</a>
+	</TD>
+</TR>
 <TR>
 	<TD colspan="3"><br><hr></TD>
 </TR>
@@ -176,6 +210,23 @@ if ($zaznam == FALSE)
 			echo(' checked');
 		echo('><label for="chid_2">termínu závodu</label><br>');
 ?>	
+	</TD>
+</TR>
+<TR name="activechange_hide" id="activechange_hide">
+	<TD width="40%" align="right" valign="top">Typ akce</TD>
+	<TD width="5"></TD>
+	<TD><span id="race_type0_ch">
+<?
+	foreach ($g_racetype0_idx as $ii => $letter)
+	{
+		echo('<input type="checkbox" name="typ0['.$ii.']" value="1" id="t0chid_'.$ii.'" onclick="syncTyp0(\'race_type0_ch\',\'race_type0\')"');
+		if(((int)$zaznam['typ0'] & $g_racetype0_flag[$letter]) != 0)
+			echo(' checked');
+		echo('><label for="t0chid_'.$ii.'">'.$g_racetype0[$letter].'</label>');
+		echo('<br>');
+	}
+?>
+	</span><a href="" onclick="setTyp0('race_type0_ch',true); return false;">Vše</a> / <a href="" onclick="setTyp0('race_type0_ch',false); return false;">Nic</a>
 	</TD>
 </TR>
 <?
