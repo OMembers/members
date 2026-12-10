@@ -32,6 +32,11 @@ async function openContext(browser) {
   return context;
 }
 
+// The describe blocks below share the global km rate (fin_km_rate): "Race cars finance prefill"
+// changes it temporarily, while "Race cars flow" compares a race's stored rate with it. Run the
+// blocks one after another in one worker (not fully parallel) so they never overlap.
+test.describe.configure({ mode: 'default' });
+
 test.beforeEach(async ({ context }) => {
   await context.addInitScript(openDetails);
 });
