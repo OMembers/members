@@ -292,6 +292,22 @@ if ( $connector !== null ) {
 	</TD>
 </TR>
 <?
+if (!empty($g_oris_auto_sync))
+{
+	require_once ("./lib/race_visibility.php");
+	$visibilityValue = (int)($zaznam["visibility"] ?? RV_SHOW_AUTO);
+?>
+<TR>
+	<TD width="130" align="right" valign="top">Zobrazení</TD>
+	<TD width="5"></TD>
+	<TD>
+		<input type="radio" name="visibility" value="<?echo RV_SHOW_AUTO;?>" id="radio_vis0" <?if ($visibilityValue==RV_SHOW_AUTO) echo "checked=\"checked\"";?>><label for="radio_vis0">automaticky</label>
+		<input type="radio" name="visibility" value="<?echo RV_SHOW_ALWAYS;?>" id="radio_vis1" <?if ($visibilityValue==RV_SHOW_ALWAYS) echo "checked=\"checked\"";?>><label for="radio_vis1">vždy zobrazit</label>
+		<input type="radio" name="visibility" value="<?echo RV_HIDE_ALWAYS;?>" id="radio_vis2" <?if ($visibilityValue==RV_HIDE_ALWAYS) echo "checked=\"checked\"";?>><label for="radio_vis2">vždy skrýt</label>
+	</TD>
+</TR>
+<?
+}
 if ($g_enable_race_transport)
 {
 ?>

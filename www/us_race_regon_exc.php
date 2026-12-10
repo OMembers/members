@@ -119,7 +119,7 @@ if ($kat != '')
 				$oris_needs_sync = $has_ext_id && OrisEntryNeedsSync($entryRecord, [
 					'kat' => $kat_raw, 'pozn' => $pozn_raw, 'etapy' => OrisEtapyFromSql($etapy_sql),
 				]);
-				$sync_status_update = ($oris_needs_sync && $entryRecord['sync_status'] !== 'PENDING_CREATE') ? ", sync_status='PENDING_UPDATE'" : "";
+				$sync_status_update = $oris_needs_sync ? OrisEditSyncStatusSql() : "";
 				$sync_action = !$oris_needs_sync ? '' : ($entryRecord['sync_status'] === 'PENDING_CREATE' ? 'create' : 'update');
 				$inserted_or_updated_id = (int)$entryRecord['id'];
 				query_db("UPDATE ".TBL_ZAVXUS." SET kat='$kat', pozn='$pozn', pozn_in='$pozn2', transport=$transport, sedadel=$sedadel, ubytovani=$ubytovani, etapy=$etapy_sql".$sync_status_update." WHERE id=$inserted_or_updated_id");
@@ -135,7 +135,7 @@ if ($kat != '')
 					if ($rowQuery && $syncRow = mysqli_fetch_assoc($rowQuery)) {
 						$syncRes = processEntry($syncRow, $sync_action, $service);
 						if ($syncRes === 'not_open') {
-							$sync_warn_msg = 'Přihláška uložena. Přihlašování na ORIS ještě nezačalo — odešlete ji znovu, až se termín přihlášek otevře.';
+							$sync_warn_msg = OrisNotOpenMessage($id_zav, 'Přihláška uložena. Přihlašování na ORIS ještě nezačalo — odešlete ji znovu, až se termín přihlášek otevře.');
 						} elseif ($syncRes === 'queued') {
 							$sync_warn_msg = 'Přihláška uložena. Synchronizace s ORIS se nezdařila (síťová chyba) — zkuste to prosím znovu.';
 						} elseif ($syncRes !== true && $syncRes !== null) {

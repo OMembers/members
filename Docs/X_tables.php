@@ -24,5 +24,6 @@ define ('TBL_CLAIM','tst_claim');
 define ('TBL_TOKENS','tokens');
 define ('TBL_FINANCE_TYPES','tst_finance_types');
 define ('TBL_CATEGORIES_PREDEF','tst_categories_predef');
+define ('TBL_RACE_FILTER','tst_race_filter');
 
 ?>

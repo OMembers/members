@@ -4,6 +4,8 @@
 
 require_once('cfg/_cfg.php');
 require_once('cfg/_tables.php');
+require_once(dirname(__FILE__) . '/timezone.inc.php');
+MembersApplyTimezone();
 
 $db_conn = null;
 
