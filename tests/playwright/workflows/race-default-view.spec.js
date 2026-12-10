@@ -24,6 +24,17 @@ const ALL = [...SHOWN, ...HIDDEN];
 // Test-only per-request switch understood by docker/config/autotest/_cfg.php.
 const FEATURE_OFF_HEADER = 'X-Members-Autotest-Oris-Sync';
 
+// In the no-oris / no-oris-key suites login() replaces the context's extra HTTP headers with the
+// suite header, which drops the feature-off header from test.use(); set both again after login.
+async function loginWithFeatureOff(page, user) {
+  await loginAs(page, user);
+  const suite = process.env.MEMBERS_E2E_SUITE;
+  await page.context().setExtraHTTPHeaders({
+    ...(suite ? { 'X-Members-Autotest-Suite': suite } : {}),
+    [FEATURE_OFF_HEADER]: '0',
+  });
+}
+
 const state = { ids: {}, names: {} };
 let db;
 
@@ -165,7 +176,7 @@ test.describe('Race default view with the feature off', () => {
   test.use({ extraHTTPHeaders: { [FEATURE_OFF_HEADER]: '0' } });
 
   test('feature off shows everything and no toggle', async ({ page }) => {
-    await loginAs(page, 'member');
+    await loginWithFeatureOff(page, 'member');
     await page.goto('./index.php?id=200&subid=2');
     await expect(page.getByText('Naše závody')).toHaveCount(0);
     await expect(page.locator('select[name="fE"]')).toHaveCount(0);
