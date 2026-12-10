@@ -686,6 +686,35 @@ function OrisNotOpenMessage($raceId, $oldMessage) {
     return $msg . '.';
 }
 
+function OrisEntryWasSynced($prev) {
+    return in_array($prev['sync_status'] ?? '', ['SYNCED', 'LOCAL_ONLY'], true);
+}
+
+// Did a field that ORIS receives change? Local-only fields (pozn_in, termin,
+// transport, ...) do not count. $values = new unescaped values of the fields
+// being saved; a field not given is unchanged.
+function OrisEntryFieldsChanged($prev, array $values) {
+    foreach (['kat', 'pozn', 'etapy', 'si_chip', 'rent_si'] as $field) {
+        if (array_key_exists($field, $values) && (string)($prev[$field] ?? '') !== (string)($values[$field] ?? '')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Does an edited entry have to be sent to ORIS? Entries not settled in ORIS
+// (PENDING_* / FAILED_*) always, so the save retries the sync; settled ones only
+// when a field ORIS receives changed.
+function OrisEntryNeedsSync($prev, array $values) {
+    return !OrisEntryWasSynced($prev) || OrisEntryFieldsChanged($prev, $values);
+}
+
+// Unescaped value of an etapy SQL literal ('NULL' or a quoted list). Etapy hold
+// only stage numbers and commas, so escaping never changes them.
+function OrisEtapyFromSql($etapy_sql) {
+    return $etapy_sql === 'NULL' ? null : substr($etapy_sql, 1, -1);
+}
+
 function getOrisSyncError($id) {
     $q = query_db("SELECT sync_error_payload FROM `" . TBL_ZAVXUS . "` WHERE `id` = " . (int)$id);
     if ($q && $r = mysqli_fetch_assoc($q)) {

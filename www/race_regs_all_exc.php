@@ -26,6 +26,8 @@ require_once ("./common_race.inc.php");
 require_once ("./lib/oris_sync.inc.php");
 
 $gr_id = (IsSet($gr_id) && is_numeric($gr_id)) ? (int)$gr_id : 0;
+// 1 = prohlizec poslal jen zmenene radky; jinak prisel cely formular (napr. bez JS)
+$only_changed = ($_REQUEST['only_changed'] ?? '') === '1';
 $id = (IsSet($id) && is_numeric($id)) ? (int)$id : 0;
 
 db_Connect();
@@ -52,6 +54,7 @@ $has_ext_id = !empty($zaznam_z['ext_id']);
 $sync_allowed = $has_ext_id && $registrationOpen;
 $sync_queue = [];
 $local_only_changes = false;
+$unchanged_sent = 0;
 
 // vicedenni (etapovy) zavod - vyber etap se preberě ze zaskrtavatek, pokud nejsou
 // vyplnene (napr. radek zamceny/needitovatelny), zustava puvodni vyber zachovan
@@ -194,6 +197,15 @@ while ($zaznamZ=mysqli_fetch_assoc($vysledek))
 			}
 			else
 			{	// update
+				// do ORISu jen radky, kde se zmenilo neco, co ORIS dostava; cely formular
+				// (bez vyberu v prohlizeci) posila vse jako drive a uzivatel dostane varovani
+				$oris_needs_sync = $sync_allowed && $row_zx && OrisEntryNeedsSync($row_zx, [
+					'kat' => $kat, 'pozn' => $poz, 'etapy' => OrisEtapyFromSql($etapy_sql),
+				]);
+				if ($sync_allowed && $row_zx && !$oris_needs_sync && !$only_changed) {
+					$oris_needs_sync = true;
+					$unchanged_sent++;
+				}
 				$kat=correct_sql_string($kat);
 				$poz=correct_sql_string($poz);
 				$poz2=correct_sql_string($poz2);
@@ -202,7 +214,7 @@ while ($zaznamZ=mysqli_fetch_assoc($vysledek))
 				$sync_status_update = "";
 				if ($has_ext_id && !$registrationOpen && $deadlineOverride) {
 					$sync_status_update = ", sync_status='LOCAL_ONLY'";
-				} elseif ($sync_allowed && $row_zx) {
+				} elseif ($oris_needs_sync) {
 					$sync_status_update = OrisEditSyncStatusSql();
 				}
 
@@ -212,7 +224,7 @@ while ($zaznamZ=mysqli_fetch_assoc($vysledek))
 					die ("Nepodařilo se změnit přihlášku člena.");
 				if ($has_ext_id && !$registrationOpen) $local_only_changes = true;
 
-				if ($sync_allowed && $zx_id) {
+				if ($oris_needs_sync && $zx_id) {
 					$action = ($row_zx['sync_status'] === 'PENDING_CREATE') ? 'create' : 'update';
 					$sync_queue[] = ['id' => $zx_id, 'action' => $action, 'previous_state' => $row_zx];
 				}
@@ -255,6 +267,9 @@ while ($zaznamZ=mysqli_fetch_assoc($vysledek))
 
 $sync_errors = $pending_lock_errors ?? [];
 $sync_warns = [];
+if ($unchanged_sent > 0) {
+	$sync_warns[] = "Formulář byl odeslán celý (prohlížeč nevybral jen změněné řádky) - do ORISu bylo znovu odesláno i $unchanged_sent nezměněných přihlášek.";
+}
 if ($local_only_changes) {
 	$sync_warns[] = 'Změny přihlášek byly uloženy pouze lokálně. Termín přihlášek již vypršel, proto změny nebyly odeslány do ORIS. Změny v ORIS je nutné vyřešit samostatně.';
 }
