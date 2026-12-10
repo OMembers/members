@@ -161,7 +161,19 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
         }
     });
 
+    // row with transport from cars (race transport type 4)
+    const isCarTransport = row.dataset.carTransport !== undefined && Object.hasOwn ( modifiedElements, 'transport' );
+
     if ( perform === 'payrule' ) {
+        // transport from cars: rules start from the car amount and the result overwrites the cell,
+        // car amounts are payments (< 0) or 0; only payments are subject to payrules, 0 stays 0
+        let keepTransport = false;
+        if ( isCarTransport ) {
+            const carTransport = Number(row.dataset.carTransport);
+            modifiedElements['transport'].value = carTransport;
+            keepTransport = carTransport >= 0;
+            seedTransportStateFromNote(row);
+        }
         // default start fee if empty
         if ( Object.hasOwn ( modifiedElements, 'entryFee' ) ) {
           if ( !modifiedElements['entryFee'].value ) {
@@ -185,6 +197,7 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
                         if ( protocol ) dumpString += '  ✔ matched';
                         for (const [colName, element] of Object.entries(modifiedElements)) {
                             if ( ! Object.hasOwn(colTextMap, colName) ) continue; // only defined columns for payrules
+                            if ( keepTransport && colName === 'transport' ) continue; // zero car amount (camps etc.) stays 0
                             let newVal = element.value;
                             let valueSet = false; // whether value was set by any rule
 
@@ -224,10 +237,14 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
             }
             for (const [colName, element] of Object.entries(modifiedElements)) {
                 if ( ! Object.hasOwn(colTextMap, colName) ) continue; // only defined columns for payrules
+                if ( keepTransport && colName === 'transport' ) continue; // keep zero car amount
                 if ( Object.hasOwn(element, 'rulevalue') ) {
                     element.value = element.rulevalue;
                     delete element.rulevalue;
                     if ( protocol )  dumpString += ` → setting ${colName} to ${element.value}`;
+                } else if ( isCarTransport && colName === 'transport' ) {
+                    // no subsidy rule for this passenger → pays the full car amount
+                    if ( protocol )  dumpString += ` → keeping car amount ${element.value} for ${colName}`;
                 } else {
                     element.value = null; // not set by any rule → null
                     if ( protocol )  dumpString += ` → removing value for ${colName}`;
@@ -247,7 +264,13 @@ function fillFinanceRow( row, perform, values, protocol=true ) {
         else addVal = '/' + newVal;
 
 
-        switch (perform) {
+        // car transport in the wizard replaces the (possibly prefilled) car amount
+        const mode = ( perform === 'payrule' && isCarTransport && colName === 'transport' ) ? 'overwrite' : perform;
+        if ( mode !== perform && cell.textContent !== '✔' + addVal ) {
+            setSelectedState(row.querySelector('td .state'), 'wizard');
+        }
+
+        switch (mode) {
             case 'overwrite': // přepiš
                 if ( newVal !== '' ) { // null or set							
                     if (cell.tagName === "INPUT" || cell.tagName === "TEXTAREA") {
@@ -377,3 +400,30 @@ function fillTableFromInput(perform, event) {
 			}
 		});
 };
+
+// Transport already contained in the saved payment (amount input shows the saved amount):
+// sum of the "<n> doprava" parts of the note, the same parts fillFinanceRow() removes on overwrite.
+function seedTransportStateFromNote(row) {
+	const state = financialState.get(row);
+	if (state && Object.hasOwn(state, 'transport')) return; // already tracked on this page
+	const note = row.querySelector('[data-col="note"]');
+	let saved = 0;
+	if (note) {
+		for (const match of note.value.matchAll(/([+-]?\d+)\s*doprava/g)) saved += Number(match[1]);
+	}
+	swapStateValue(row, 'transport', saved);
+}
+
+// prefill transport from cars (race transport type 4), rows carry data-car-transport
+function fillCarTransport() {
+	document.querySelectorAll('tr[data-car-transport]').forEach(row => {
+		seedTransportStateFromNote(row);
+		fillFinanceRow(row, 'overwrite', { transport: Number(row.dataset.carTransport) }, false);
+	});
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+	if (new URLSearchParams(window.location.search).get('carfill') === '1') {
+		fillCarTransport();
+	}
+});

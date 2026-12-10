@@ -1016,6 +1016,63 @@ CREATE TABLE `tst_payment_rules` (
 -- --------------------------------------------------------
 
 --
+-- Table structure for table `tst_race_car_people`
+--
+
+CREATE TABLE `tst_race_car_people` (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id_car` int(10) UNSIGNED NOT NULL,
+  `id_user` smallint(5) UNSIGNED DEFAULT NULL,
+  `name` varchar(100) DEFAULT NULL,
+  `note` varchar(255) DEFAULT NULL,
+  `id_added_by` smallint(5) UNSIGNED NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `id_car` (`id_car`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci COMMENT='lide v autech na akci';
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `tst_race_cars`
+--
+
+CREATE TABLE `tst_race_cars` (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `id_zavod` int(10) UNSIGNED NOT NULL,
+  `id_driver` smallint(5) UNSIGNED DEFAULT NULL,
+  `driver_name` varchar(100) DEFAULT NULL,
+  `seats` tinyint(3) UNSIGNED NOT NULL,
+  `note` varchar(255) DEFAULT NULL,
+  `km` int(11) DEFAULT NULL,
+  `depart_place` varchar(100) DEFAULT NULL,
+  `depart_time` int(11) DEFAULT NULL,
+  `id_created_by` smallint(5) UNSIGNED NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `id_zavod` (`id_zavod`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci COMMENT='auta na akci';
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `tst_settings`
+--
+
+CREATE TABLE `tst_settings` (
+  `name` varchar(64) NOT NULL,
+  `value` varchar(255) NOT NULL,
+  PRIMARY KEY (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci COMMENT='nastaveni aplikace';
+
+--
+-- Dumping data for table `tst_settings`
+--
+
+INSERT INTO `tst_settings` (`name`, `value`) VALUES
+('fin_km_rate', '4');
+
+-- --------------------------------------------------------
+
+--
 -- Table structure for table `tst_users`
 --
 
@@ -1166,7 +1223,8 @@ CREATE TABLE `tst_zavod` (
   `kapacita` smallint(6) DEFAULT NULL,
   `prihlasenych` smallint(6) NOT NULL DEFAULT 0,
   `cancelled` tinyint(1) NOT NULL DEFAULT 0,
-  `entry_start` datetime DEFAULT NULL
+  `entry_start` datetime DEFAULT NULL,
+  `doprava_sazba` int(11) DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_czech_ci COMMENT='tabulka popisu zavodu';
 
 --

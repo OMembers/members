@@ -129,6 +129,11 @@ else
 		or die("Chyba při provádění dotazu do databáze.");
 	if ($result == FALSE)
 		die ("Nepodařilo se změnit údaje o závodě.");
+	if ($transport == 4)
+	{
+		require_once ('./common_race_cars.inc.php');
+		race_cars_ensure_rate((int)$id);
+	}
 }
 ?>
 <SCRIPT LANGUAGE="JavaScript">
