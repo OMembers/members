@@ -504,6 +504,39 @@ TABLE.calendar TD.today
     color: <? echo $g_colors['form_data_error']; ?>;
 }
 
+/* member manual (manual.inc.php) */
+.manual {
+	max-width: 52em;
+	line-height: 1.5;
+}
+
+.manual LI {
+	margin-bottom: 0.3em;
+}
+
+TABLE.manual_tbl {
+	border-collapse: collapse;
+	margin: 0.5em 0 1em 0;
+}
+
+TABLE.manual_tbl TH, TABLE.manual_tbl TD {
+	border: 1px solid <? echo $g_colors['body_hr_line']; ?>;
+	padding: 3px 8px;
+	vertical-align: top;
+	text-align: left;
+}
+
+TABLE.manual_tbl TH {
+	color: <? echo $g_colors['table_text_header']; ?>;
+	background-color: <? echo $g_colors['table_header']; ?>;
+}
+
+.manual_pager {
+	margin-top: 2em;
+	padding-top: 0.5em;
+	border-top: 1px solid <? echo $g_colors['body_hr_line']; ?>;
+}
+
 <?
 if (!$g_is_release)
 {

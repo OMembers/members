@@ -6,13 +6,13 @@ if (!defined("__HIDE_TEST__")) exit; /* zamezeni samostatneho vykonani */ ?>
 //	Menu creation function
 //______________________________________________________________
 
-function DrawMenuItem($name,$mi_id,$mi_subid) 
+function DrawMenuItem($name,$mi_id,$mi_subid,$any_subid = false) 
 {
 	global $id;
 	global $subid;
 	global $g_colors;
 
-	$selected = ($mi_id == $id && $mi_subid == $subid);
+	$selected = ($mi_id == $id && ($any_subid || $mi_subid == $subid));
 	if ($selected)
 	{
 		echo '<TR><TD valign="top" align="center" bgcolor="'.$g_colors['nav_bgcolor_selected'].'"><span class="NaviColSmSel">'.$name.'</span></TD></TR>';
@@ -80,6 +80,7 @@ function DrawMenuGroupHeader($name)
 		DrawMenuItem('Přihlášky členů',3,0);
 		DrawMenuItemStatic ('Přehled přihlášek','race_show_all.php','_blank');
 	}
+	DrawMenuItem('Návod',_MANUAL_ID_,0,true); // highlighted on every manual chapter
 	if(IsLoggedUser())
 	{
 		if (!IsLoggedAdmin())
