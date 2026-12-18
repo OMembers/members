@@ -23,7 +23,8 @@ require_once ("./header.inc.php"); // header obsahuje uvod html a konci <BODY>
 require_once ("./version.inc.php");
 db_Connect();
 
-if (defined('GC_NOTHING_VISIBLE_WO_LOGIN') && !IsLogged())
+// the member manual stays public, so members can read how to log in
+if (defined('GC_NOTHING_VISIBLE_WO_LOGIN') && !IsLogged() && $id != _MANUAL_ID_)
 {
 DrawPageTitle('Přihlášení do přihláškového systému');
 ?>
@@ -35,6 +36,7 @@ DrawPageTitle('Přihlášení do přihláškového systému');
 <TR><TD></TD><TD><INPUT TYPE="submit" VALUE="Přihlásit"></TD></TR>
 </TABLE>
 </FORM>
+<P><A HREF="index.php?id=<? echo _MANUAL_ID_; ?>">Návod pro použití members</A></P>
 <?
 	HTML_Footer();
 	exit;
@@ -106,6 +108,9 @@ if($g_is_system_running || IsLoggedAdmin())
 			}
 			else
 				require_once "./news.inc.php";
+			break;
+		case _MANUAL_ID_: // navod pro cleny
+			require_once "./manual.inc.php";
 			break;
 		case 21:  // ...
 //			require_once "./news.inc.php";
