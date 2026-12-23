@@ -14,6 +14,8 @@ $man_accommodation = !empty($g_enable_race_accommodation);
 $man_services = $man_transport || $man_accommodation;
 $man_capacity = !empty($g_enable_race_capacity);
 $man_boss = !empty($g_enable_race_boss);
+// imported races keep the exact deadline of the external system instead of the club cutoff
+$man_exact = !empty($g_external_is_exact_registration_deadline);
 $man_oris = (isset($g_external_is_connector) && $g_external_is_connector === 'OrisCZConnector' && !empty($g_oris_club_key));
 
 // subid => [title, enabled]; subids are fixed so links stay stable whatever the club config
@@ -224,7 +226,11 @@ else if ($man_ch == 4)
 <? } ?>
 	<li>Bez zadaného termínu se přihlášky uzavírají v den konání akce.</li>
 </ul>
+<? if ($man_exact) { ?>
+<p>U závodů převzatých z ORISu je termín stejný jako u pořadatele, včetně času. U ostatních akcí termín zadává přihlašovatel.</p>
+<? } else { ?>
 <p>Termín v systému je <b>oddílový</b>. Přihlašovatel potřebuje čas na odeslání přihlášek, proto bývá dřív než termín u pořadatele.</p>
+<? } ?>
 <?
 }
 //______________________________________________________________
@@ -240,7 +246,11 @@ else if ($man_ch == 5)
 </table>
 <p>Ve sloupci <b>⇄</b> v tabulce přihlášených je stav synchronizace: ✔ odesláno, 🕒 nebo ⟳ čeká na odeslání, ⚠ odeslání selhalo.</p>
 <p>Přihlášky na štafety se do ORISu neposílají, ty zadává přihlašovatel.</p>
-<p>Oddílový termín bývá den před termínem v ORISu (zobrazí se se značkou ◷, viz <? echo ManualLink(4); ?>).</p>
+<? if ($man_exact) { ?>
+<p>Termín je stejný jako v ORISu, včetně času. Nekončí-li o půlnoci, zobrazí se předchozí den se značkou ◷ a přihlašovat se lze až do uzavření přihlášek v ORISu (viz <? echo ManualLink(4); ?>).</p>
+<? } else { ?>
+<p>Zobrazený termín bývá den před termínem v ORISu. Se značkou ◷ se lze přihlašovat ještě v noci na následující den, obvykle do 1:00; přesný čas uvidíte po najetí myší na datum (viz <? echo ManualLink(4); ?>).</p>
+<? } ?>
 <?
 }
 //______________________________________________________________
@@ -322,7 +332,7 @@ else if ($man_ch == 9)
 	<tr><td>„Odhlášení již není možné“ nebo „Termín přihlášek již vypršel“</td><td>Vaše přihláška je uzamčená. Změnu nebo odhlášení udělá přihlašovatel.</td></tr>
 	<tr><td>„Musíš zadat kategorii“ nebo „Musíš vybrat alespoň jednu etapu“</td><td>Vyberte kategorii a aspoň jednu etapu.</td></tr>
 </table>
-<p>Další dotazy směřujte na trenéra, přihlašovatele nebo správce oddílu<? if (!empty($g_emailadr)) echo ', případně na <a href="mailto:'.htmlspecialchars($g_emailadr).'">kontaktní e-mail</a>'; ?>.</p>
+<p>Další dotazy směřujte na trenéra, přihlašovatele nebo správce oddílu<? if (!empty($g_emailadr)) echo ', případně na kontaktní e-mail <a href="mailto:'.htmlspecialchars($g_emailadr).'"><b>'.htmlspecialchars($g_emailadr).'</b></a>'; ?>.</p>
 <?
 }
 //______________________________________________________________

@@ -65,3 +65,18 @@ test('unknown manual chapter falls back to the table of contents', async ({ page
   await expect(page.locator('.manual_pager')).toHaveCount(0);
   await expectNoPhpErrors(page);
 });
+
+test('manual texts follow the club config: exact deadlines and visible contact e-mail', async ({ page }) => {
+  await loginAs(page, 'member');
+
+  // autotest runs with $g_external_is_exact_registration_deadline = true
+  await page.goto(`${MANUAL_PATH}&subid=4`);
+  await expect(page.locator('.manual')).toContainText('je termín stejný jako u pořadatele, včetně času');
+  await expect(page.locator('.manual')).not.toContainText('Termín v systému je oddílový');
+
+  // the address is readable without a mail client ($g_emailadr = email@eob.cz in autotest)
+  await page.goto(`${MANUAL_PATH}&subid=9`);
+  const mail = page.locator('.manual a[href="mailto:email@eob.cz"]');
+  await expect(mail).toHaveText('email@eob.cz');
+  await expectNoPhpErrors(page);
+});
