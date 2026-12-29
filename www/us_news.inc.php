@@ -18,13 +18,16 @@ if(SHOW_USER)
 	$date_limit = GetCurrentDate();
 	$date_limit -= CG_INTERNAL_NEWS_DAYS_LIMIT *60 * 60 *24;
 	
-	$sql_query = 'SELECT '.TBL_NEWS.'.*, '.TBL_ACCOUNT.'.podpis FROM '.TBL_NEWS.' LEFT JOIN '.TBL_ACCOUNT.' ON '.TBL_NEWS.'.id_user = '.TBL_ACCOUNT.'.id WHERE '.TBL_NEWS.'.internal = 1 ORDER BY datum > '.$date_limit.' DESC,id DESC LIMIT '.GC_INTERNAL_NEWS_CNT_LIMIT;
+	// when nothing is visible without login, all news are for members only
+	$all_news = defined('GC_NOTHING_VISIBLE_WO_LOGIN');
+	$news_filter = $all_news ? '' : ' WHERE '.TBL_NEWS.'.internal = 1';
+	$sql_query = 'SELECT '.TBL_NEWS.'.*, '.TBL_ACCOUNT.'.podpis FROM '.TBL_NEWS.' LEFT JOIN '.TBL_ACCOUNT.' ON '.TBL_NEWS.'.id_user = '.TBL_ACCOUNT.'.id'.$news_filter.' ORDER BY datum > '.$date_limit.' DESC,id DESC LIMIT '.GC_INTERNAL_NEWS_CNT_LIMIT;
 
 	@$vysledek=query_db($sql_query);
 	$cnt= ($vysledek != FALSE) ? mysqli_num_rows($vysledek) : 0;
 	if($cnt > 0)
 	{
-		DrawPageSubTitle('Poslední interní novinky');
+		DrawPageSubTitle($all_news ? 'Poslední novinky' : 'Poslední interní novinky');
 		include ('common_news.inc.php');
 		echo('<TABLE width="100%">');
 		while ($zaznam=mysqli_fetch_array($vysledek))
