@@ -92,38 +92,44 @@ if(db_Connect(true))
 	}
 	$rss_channel->items[] = $item;
 
-
-	$item = new rssGenerator_item();
-	$item->title = 'Seznam posledních novinek';
-	$item->description = '';
-	$item->link = $g_baseadr;
-	$item->pubDate = $curr_xml_date;
-
-	$sql_query = "SELECT * FROM ".TBL_NEWS." ORDER BY datum DESC,id DESC LIMIT 5";
-	@$vysledek=query_db($sql_query);
-	$NewsLastDate = 0;
-	$j=0;
-	if (mysqli_num_rows($vysledek) > 0)
+	// the feed is served without login, so it must not contain news when nothing is visible without login
+	if (!defined('GC_NOTHING_VISIBLE_WO_LOGIN'))
 	{
-		$item->description = 'Jsou to:';
-		while ($zaznam=mysqli_fetch_array($vysledek))
-		{
-			$datum = Date2String($zaznam["datum"]);
-			if ($NewsLastDate < $zaznam["datum"])
-				$NewsLastDate = $zaznam["datum"];
-			$item->description .= '<br /><br />';
-			if($zaznam['nadpis'] != '')
-				$item->description .= $datum.' - <b>'.$zaznam['nadpis'].'</b><br />';
-			else
-				$item->description .= $datum.'<br />';
-			
-			$news_text = repair_html_text($zaznam['text']);
-			$item->description .= $news_text;
-		}
-		$item->pubDate = date('r',$NewsLastDate);
-	}
+		$item = new rssGenerator_item();
+		$item->title = 'Seznam posledních novinek';
+		$item->description = '';
+		$item->link = $g_baseadr;
+		$item->pubDate = $curr_xml_date;
 
-	$rss_channel->items[] = $item;
+		$sql_query = "SELECT * FROM ".TBL_NEWS." ORDER BY datum DESC,id DESC LIMIT 5";
+		@$vysledek=query_db($sql_query);
+		$NewsLastDate = 0;
+		$j=0;
+		if (mysqli_num_rows($vysledek) > 0)
+		{
+			$item->description = 'Jsou to:';
+			while ($zaznam=mysqli_fetch_array($vysledek))
+			{
+				$datum = Date2String($zaznam["datum"]);
+				if ($NewsLastDate < $zaznam["datum"])
+					$NewsLastDate = $zaznam["datum"];
+				$item->description .= '<br /><br />';
+				if($zaznam['nadpis'] != '')
+					$item->description .= $datum.' - <b>'.$zaznam['nadpis'].'</b><br />';
+				else
+					$item->description .= $datum.'<br />';
+
+				// same rule as PrintNewsItem() for visitors without login
+				if ($zaznam['internal'])
+					$item->description .= '<i>- interní novinka / po přihlášení -</i>';
+				else
+					$item->description .= repair_html_text($zaznam['text']);
+			}
+			$item->pubDate = date('r',$NewsLastDate);
+		}
+
+		$rss_channel->items[] = $item;
+	}
 }
 else
 {

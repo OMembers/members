@@ -40,7 +40,9 @@ define ('GC_MIN_RACES_2_SHOW_LINK',25);
 // define('_CRON_DEBUG_SEND_',1);
 
 // bez prihlaseni neni nic videt
-define ('GC_NOTHING_VISIBLE_WO_LOGIN', 1);
+// autotest: the "open-access" request header simulates a club visible without login
+if (($_SERVER['HTTP_X_MEMBERS_AUTOTEST_SUITE'] ?? '') !== 'open-access')
+	define ('GC_NOTHING_VISIBLE_WO_LOGIN', 1);
 
 // kategorie zacina na 
 define ('GC_KATEG_W', 'D');
